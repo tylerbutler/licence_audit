@@ -565,8 +565,10 @@ publishes the same artifacts for candidates and stable releases.
 After CI, binary packaging, and GitHub Release asset upload succeed,
 `publish.yml` publishes each new release to Hex, including `0.x`, RCs,
 and other prerelease types. The tag must match `v{version}` from its
-`gleam.toml`. The workflow checks out an exact tag and runs the pinned
-`trellis publish --tag "$RELEASE_TAG"`.
+`gleam.toml`. The workflow checks out an exact tag and runs
+`just publish --tag "$RELEASE_TAG"` with the pinned toolchain. The recipe
+prepares native test helpers through `test-ffi` before Trellis runs its
+Gleam checks. Raw `gleam test` does not compile helpers under `native/test/`.
 
 Before the first publication, a Hex package owner must create an API
 key with permission to publish `licence_audit` and store it as the repository
@@ -580,17 +582,43 @@ retries Hex API, build, test, and publication failures. It runs Gleam
 format, strict build, and test checks before publishing. Publication jobs
 for the same tag run one at a time. Failed retries fail the job.
 
-To recover a failed Hex publication, fix the secret or reported error and
-rerun the failed Hex job. If the workflow needs a fix, merge it
-to `main`, then dispatch from `main` with the existing tag:
+Before recovering a failed Hex publication, wait for any active publication
+job to finish. Check the exact version in the Hex API, its documentation
+status, and its downloadable package. If an upload result is uncertain,
+reconcile that state before retrying. Trellis skips an existing version;
+this does not verify its bytes or repair missing documentation. If the package
+exists but documentation is missing, recover documentation only. Do not
+replace or republish the package.
+
+If only Hex failed and GitHub assets are complete, preserve those assets,
+checksums, attestations, and tags. Use an isolated checkout of the original
+release commit with its lockfile and pinned tools. Check disk headroom before
+building. With an approved publication environment and credential, prepare
+the helpers explicitly when recovering a tag whose `publish` recipe lacks
+the prerequisite:
 
 ```sh
-gh workflow run publish.yml --ref main -f tag=v1.0.0-rc.0
+just test-ffi
+just publish --tag v1.0.0-rc.4
 ```
 
-The dispatch uses the tagged package and its pinned toolchain. It does not
-backfill historical releases unless you dispatch their tags. Preview the
-publication plan without credentials or publication:
+Use the tag that matches the original checkout. Inspect the exported Hex
+package inputs and record the distributed package checksum after publication.
+Hex packages are not the native GitHub archives; a rebuild from the same
+source can have different archive metadata. `gleam publish` rebuilds its
+package rather than uploading an earlier `gleam export hex-tarball` output.
+
+A job rerun uses the original workflow and SHA, not a fix on new `main`.
+A dispatch from `main` uses the new workflow but still checks out the release
+tag's justfile and local setup action. A justfile fix on `main` does not change
+the tagged recipe. Do not dispatch the full Publish workflow for Hex-only
+recovery: it rebuilds and attests native artifacts and replaces existing assets
+with `--clobber`.
+
+If the original recipe is correct and only a credential or transient service
+error caused the failure, fix that error and rerun the failed Hex job only,
+after checking registry state. Preview the publication plan without
+credentials, helper compilation, or publication:
 
 ```sh
 mise exec -- trellis publish --tag v0.14.0 --dry-run
@@ -599,6 +627,77 @@ mise exec -- trellis publish --tag v0.14.0 --dry-run
 Use a tag that matches the checked-out package version. The dry run reads
 the public Hex API. The Gleam exporter includes runtime native sources,
 `LICENSE`, and vendored `NOTICE`; no custom file list is needed.
+
+#### Manual rc.4 Hex-only recovery
+
+`recover-hex.yml` stages and publishes only `1.0.0-rc.4` from original commit
+`e658c1386a1c4b07a0e59e4d81111dfde5b2c2d8`. It does not build Queso archives,
+upload GitHub Release assets, change tags/releases, or create attestations.
+Preparation and publication are separate manual runs. Preparation has no
+publisher secret; only the final publication step receives the existing
+repository `HEXPM_API_KEY`.
+
+The workflow file must first be present on the default branch before GitHub
+can dispatch it. Local edits do not make it runnable. Commit/push, a PR or
+default-branch integration, and each dispatch require separate authorization.
+Do not assume that a merge or publication is approved.
+
+After workflow availability and preparation are approved, select a reviewed
+recovery branch whose HEAD will not change between phases:
+
+```sh
+gh workflow run recover-hex.yml --ref REVIEWED_RECOVERY_BRANCH \
+  -f operation=prepare \
+  -f release_tag=v1.0.0-rc.4 \
+  -f release_sha=e658c1386a1c4b07a0e59e4d81111dfde5b2c2d8
+```
+
+Preparation verifies the annotated tag and original checkout, runs tests with
+native helper preparation, exports the Hex package, and stages local-rendered
+docs. It records source/tool fingerprints and package/docs inventories. Its
+immutable Actions artifact contains only `candidate.json`, `package.tar`, and
+`docs.tar.gz`. The summary supplies the preparation run ID, artifact ID,
+artifact ZIP digest, and both tarball digests. Download and inspect these
+files before approving publication.
+
+Local Gleam docs lack the Hex-specific canonical URL and Hex navigation link
+used by normal publication. Review these local-rendered docs as the actual
+publication candidate. The recovery uploads them unchanged; it does not
+regenerate publish-mode docs after approval.
+
+Only after approval of that exact candidate, use the same reviewed workflow
+revision and the IDs/digest from its summary:
+
+```sh
+gh workflow run recover-hex.yml --ref REVIEWED_RECOVERY_BRANCH \
+  -f operation=publish \
+  -f release_tag=v1.0.0-rc.4 \
+  -f release_sha=e658c1386a1c4b07a0e59e4d81111dfde5b2c2d8 \
+  -f candidate_run_id=APPROVED_RUN_ID \
+  -f candidate_artifact_id=APPROVED_ARTIFACT_ID \
+  -f candidate_artifact_sha256=APPROVED_ZIP_SHA256
+```
+
+Supply the ZIP digest without a `sha256:` prefix. Publication verifies the
+successful producer and artifact identity, hashes the downloaded ZIP and
+tarballs, and checks the original tag and GitHub asset inventory. It refuses a
+candidate from different workflow code. It reconciles the exact Hex version,
+package list, and package/docs distribution bytes before uploads.
+
+Package upload uses the saved tarball with `replace=false`. A matching existing
+package is never uploaded again. Matching existing docs give a no-op; differing
+bytes, retirement, or uncertain state stop recovery. Uploads have no automatic
+retry. If package upload succeeds but docs fail, a later reviewed run must
+confirm the same package bytes and recover missing docs only.
+
+The workflow shares the normal Hex publication concurrency group. Do not run
+another manual publisher alongside it: the Hex docs API has no atomic
+create-only option. Preparation never publishes automatically, and a manual
+publish dispatch is an approval boundary, not an independent reviewer gate.
+
+For offline helper validation, use `just test-hex-recovery`. The tests mock
+all upload paths. Do not dispatch the workflow or use a real publisher secret
+as a validation shortcut.
 
 To recover a merged release that has no tag or GitHub Release, run the
 auto-tag workflow manually against the current version on `main`:

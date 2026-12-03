@@ -178,6 +178,9 @@ jobs:
       - name: Test release notice staging
         run: just test-release-notices
 
+      - name: Test Hex recovery preparation
+        run: just test-hex-recovery
+
       - name: Check formatting
         run: just format-check
 

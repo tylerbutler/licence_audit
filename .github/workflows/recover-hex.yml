@@ -1,0 +1,114 @@
+name: Recover Hex rc.4
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Prepare a candidate, or publish separately approved candidate bytes
+        type: choice
+        options: [prepare, publish]
+        default: prepare
+      release_tag:
+        description: Original release tag (rc.4 only)
+        type: string
+        default: v1.0.0-rc.4
+      release_sha:
+        description: Original release commit (must match the tag)
+        type: string
+        default: e658c1386a1c4b07a0e59e4d81111dfde5b2c2d8
+      candidate_run_id:
+        description: Approved successful preparation run ID (publish only)
+        type: string
+      candidate_artifact_id:
+        description: Approved immutable candidate artifact ID (publish only)
+        type: string
+      candidate_artifact_sha256:
+        description: Approved candidate ZIP SHA-256, without the sha256 prefix (publish only)
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  LICENCE_AUDIT_TOOLCHAIN: ""
+  HEX_RECOVERY_TAG: ${{ inputs.release_tag }}
+  HEX_RECOVERY_SHA: ${{ inputs.release_sha }}
+  HEX_RECOVERY_WORKFLOW_SHA: ${{ github.workflow_sha }}
+  HEX_RECOVERY_RUN_ID: ${{ inputs.candidate_run_id }}
+  HEX_RECOVERY_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}
+  HEX_RECOVERY_ARTIFACT_SHA256: ${{ inputs.candidate_artifact_sha256 }}
+
+jobs:
+  prepare:
+    if: inputs.operation == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          ref: e658c1386a1c4b07a0e59e4d81111dfde5b2c2d8
+          path: release-source
+          persist-credentials: false
+      - uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # ratchet:jdx/mise-action@v4
+        with:
+          working_directory: release-source
+          install_args: --locked erlang gleam just github:erlang/rebar3
+      - name: Build and inspect candidate without publisher credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just test-hex-recovery && just hex-recovery prepare
+      - name: Save immutable candidate
+        id: candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # ratchet:actions/upload-artifact@v7
+        with:
+          name: hex-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Report candidate for separate publication approval
+        env:
+          ARTIFACT_ID: ${{ steps.candidate.outputs.artifact-id }}
+          ARTIFACT_SHA256: ${{ steps.candidate.outputs.artifact-digest }}
+        run: |
+          {
+            printf '## Candidate only: no Hex upload\n\n'
+            printf 'Run: `%s`; artifact: `%s`; ZIP SHA-256: `%s`\n\n' \
+              "$GITHUB_RUN_ID" "$ARTIFACT_ID" "$ARTIFACT_SHA256"
+            printf 'Review the package and local-rendered docs before a separate publish dispatch.\n\n'
+            printf 'Local docs lack normal Hex-specific canonical/navigation links.\n\n'
+            printf '```json\n'
+            cat candidate/candidate.json
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: inputs.operation == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: hex-publication-v1.0.0-rc.4
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # ratchet:jdx/mise-action@v4
+        with:
+          install_args: --locked just
+      - name: Verify approved producer, bytes, and current registry state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just hex-recovery verify
+      - name: Publish only approved bytes after fresh reconciliation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEXPM_API_KEY: ${{ secrets.HEXPM_API_KEY }}
+        run: just hex-recovery publish
