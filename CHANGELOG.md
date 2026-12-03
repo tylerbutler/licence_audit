@@ -1,5 +1,13 @@
 # licence_audit changelog
 
+## v1.0.0-rc.5 - 2026-12-03
+
+### Fixed
+
+#### Hex release publication prepares its test helpers.
+
+Release checks now compile the native test helpers before running the Hex publication preflight. This fixes the missing-helper failures that blocked publication of the previous release candidate.
+
 ## v1.0.0-rc.4 - 2026-11-24
 
 ### Added

@@ -1,6 +1,13 @@
+[[fragments]]
 package = "licence_audit"
 kind = "Fixed"
 body = """
 #### Hex release publication prepares its test helpers.
 
 Release checks now compile the native test helpers before running the Hex publication preflight. This fixes the missing-helper failures that blocked publication of the previous release candidate."""
+
+[fragments.source]
+commit = "1d88bcefd91a929ef93100b3484c3c9d116ac9ff"
+
+[[fragments.source.issues]]
+number = 386
