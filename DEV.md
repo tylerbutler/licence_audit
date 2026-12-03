@@ -619,12 +619,12 @@ The rc.4 GitHub release is complete, but its Hex publication failed before
 upload. Skip that Hex version rather than recover it. Leave the existing
 `v1.0.0-rc.4` tag, GitHub assets, checksums, and attestations unchanged.
 
-After merging the publish-preflight fix, use the Trellis Release workflow on
-`main` with `pre=rc` and `version=1.0.0` to explicitly prepare `1.0.0-rc.5`.
-Review the generated release PR, then use the normal release pipeline when
-publication is approved. Verify the new GitHub assets, Hex package version and
-contents, and Hex documentation. Record rc.4 Hex publication as skipped, not
-recovered. Merging the preflight fix alone does not publish rc.5.
+Merging the publish-preflight fix and its changelog fragment triggers the
+Trellis Release workflow to prepare `1.0.0-rc.5`. Review the generated release
+PR, then use the normal release pipeline when publication is approved. Verify
+the new GitHub assets, Hex package version and contents, and Hex documentation.
+Record rc.4 Hex publication as skipped, not recovered. Merging the preflight
+fix alone does not publish rc.5.
 
 To recover a merged release that has no tag or GitHub Release, run the
 auto-tag workflow manually against the current version on `main`:
