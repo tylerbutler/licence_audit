@@ -215,26 +215,6 @@ release-tag *args:
 publish *args: test-ffi
     {{toolchain}} trellis publish "$@"
 
-# Stage, verify, or publish the reviewed rc.4 Hex recovery candidate.
-[positional-arguments]
-hex-recovery *args:
-    {{toolchain}} {{python}} -B scripts/hex_recovery.py "$@"
-
-# Build from the original checkout; recovery orchestration owns this recipe.
-[positional-arguments]
-hex-recovery-build source:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "$1"
-    {{toolchain}} gleam format --check
-    {{toolchain}} gleam build --warnings-as-errors
-    just test
-    {{toolchain}} gleam export hex-tarball
-    {{toolchain}} gleam docs build
-
-test-hex-recovery:
-    {{toolchain}} {{python}} -B -m unittest discover -s test -p hex_recovery_test.py
-
 # Embed, stage, or check required release notices.
 [positional-arguments]
 release-notices *args:
@@ -385,6 +365,6 @@ pr-title-check title:
     printf '%s\n' "$1" | {{toolchain}} npx commitlint
 
 # Full validation workflow (matches what CI runs)
-ci: doctor vendor-check vendor-test test-hex-recovery format-check glint test test-notices-filter test-runtime-startup test-env-cache-paths build-strict test-vendor-production docs-check test-docs website-deps website-check website-build sbom-drift-check sbom-validate sbom-spdx-validate
+ci: doctor vendor-check vendor-test format-check glint test test-notices-filter test-runtime-startup test-env-cache-paths build-strict test-vendor-production docs-check test-docs website-deps website-check website-build sbom-drift-check sbom-validate sbom-spdx-validate
 
 alias pr := ci
