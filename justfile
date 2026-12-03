@@ -212,7 +212,7 @@ release-tag *args:
 
 # Publish prepared releases; accepts Trellis tag selection options.
 [positional-arguments]
-publish *args:
+publish *args: test-ffi
     {{toolchain}} trellis publish "$@"
 
 # Embed, stage, or check required release notices.

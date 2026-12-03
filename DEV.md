@@ -565,8 +565,10 @@ publishes the same artifacts for candidates and stable releases.
 After CI, binary packaging, and GitHub Release asset upload succeed,
 `publish.yml` publishes each new release to Hex, including `0.x`, RCs,
 and other prerelease types. The tag must match `v{version}` from its
-`gleam.toml`. The workflow checks out an exact tag and runs the pinned
-`trellis publish --tag "$RELEASE_TAG"`.
+`gleam.toml`. The workflow checks out an exact tag and runs
+`just publish --tag "$RELEASE_TAG"` with the pinned toolchain. The recipe
+prepares native test helpers through `test-ffi` before Trellis runs its
+Gleam checks. Raw `gleam test` does not compile helpers under `native/test/`.
 
 Before the first publication, a Hex package owner must create an API
 key with permission to publish `licence_audit` and store it as the repository
@@ -580,17 +582,28 @@ retries Hex API, build, test, and publication failures. It runs Gleam
 format, strict build, and test checks before publishing. Publication jobs
 for the same tag run one at a time. Failed retries fail the job.
 
-To recover a failed Hex publication, fix the secret or reported error and
-rerun the failed Hex job. If the workflow needs a fix, merge it
-to `main`, then dispatch from `main` with the existing tag:
+Before recovering a failed Hex publication, wait for any active publication
+job to finish. Check the exact version in the Hex API, its documentation
+status, and its downloadable package. If an upload result is uncertain,
+reconcile that state before retrying. Trellis skips an existing version;
+this does not verify its bytes or repair missing documentation. If the package
+exists but documentation is missing, recover documentation only. Do not
+replace or republish the package.
 
-```sh
-gh workflow run publish.yml --ref main -f tag=v1.0.0-rc.0
-```
+If only Hex failed and GitHub assets are complete, preserve those assets,
+checksums, attestations, and tags. Do not dispatch the full Publish workflow
+for Hex-only recovery: it rebuilds and attests native artifacts and replaces
+existing assets with `--clobber`.
 
-The dispatch uses the tagged package and its pinned toolchain. It does not
-backfill historical releases unless you dispatch their tags. Preview the
-publication plan without credentials or publication:
+A job rerun uses the original workflow and SHA, not a fix on new `main`.
+A dispatch from `main` uses the new workflow but still checks out the release
+tag's justfile and local setup action. A justfile fix on `main` does not change
+the tagged recipe.
+
+If the original recipe is correct and only a credential or transient service
+error caused the failure, fix that error and rerun the failed Hex job only,
+after checking registry state. Preview the publication plan without
+credentials, helper compilation, or publication:
 
 ```sh
 mise exec -- trellis publish --tag v0.14.0 --dry-run
@@ -599,6 +612,19 @@ mise exec -- trellis publish --tag v0.14.0 --dry-run
 Use a tag that matches the checked-out package version. The dry run reads
 the public Hex API. The Gleam exporter includes runtime native sources,
 `LICENSE`, and vendored `NOTICE`; no custom file list is needed.
+
+#### Skip rc.4 Hex publication and prepare rc.5
+
+The rc.4 GitHub release is complete, but its Hex publication failed before
+upload. Skip that Hex version rather than recover it. Leave the existing
+`v1.0.0-rc.4` tag, GitHub assets, checksums, and attestations unchanged.
+
+Merging the publish-preflight fix and its changelog fragment triggers the
+Trellis Release workflow to prepare `1.0.0-rc.5`. Review the generated release
+PR, then use the normal release pipeline when publication is approved. Verify
+the new GitHub assets, Hex package version and contents, and Hex documentation.
+Record rc.4 Hex publication as skipped, not recovered. Merging the preflight
+fix alone does not publish rc.5.
 
 To recover a merged release that has no tag or GitHub Release, run the
 auto-tag workflow manually against the current version on `main`:
