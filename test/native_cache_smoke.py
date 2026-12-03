@@ -139,6 +139,11 @@ def smoke(binary, escript=False):
                     assert not default.exists(), variable
                 elif default.exists():
                     # Queso unpacks its runtime before CLI option parsing.
+                    if sys.platform == "darwin" and variable == "HOME":
+                        assert {path.name for path in default.iterdir()} == {"Library"}
+                        default = default / "Library"
+                        assert {path.name for path in default.iterdir()} == {"Caches"}
+                        default = default / "Caches"
                     assert {path.name for path in default.iterdir()} == {"licence_audit"}
                     assert {path.name for path in (default / "licence_audit").iterdir()} <= {
                         "app", "erts",
