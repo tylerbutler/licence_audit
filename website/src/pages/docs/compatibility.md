@@ -97,8 +97,11 @@ licence_audit report --config=policies/release.toml
 
 Include the complete policy in the alternate file; its lists replace the
 default file selection. Keep the file in version control for review.
-Use interactive `update` or edit TOML to change it. `update` does not provide
-non-interactive list editing flags.
+Use [`update`](/docs/update) or edit TOML to change it. For non-interactive
+edits, `update --allow=...` and `update --deny=...` replace the supplied lists
+and preserve omitted lists. An empty value clears a list. Use `--dry-run`
+to preview without writing. These options skip the picker and do not require
+a terminal.
 
 Reports can run without policy, including with `--ignore-config`. Licence
 enforcement requires a non-empty configured `allow` list, so licence-only and
@@ -126,8 +129,8 @@ We preserve the documented exit-code categories:
 | ---- | ------- |
 | `0` | Successful completion. Report-only commands do not fail because they find policy violations or vulnerabilities. |
 | `1` | An enforced gate failed. |
-| `2` | Invalid CLI usage or an input, configuration, manifest, network, decode, or artifact-generation error prevented completion. This includes `update` without interactive stdin and stdout. |
-| `130` | The user cancelled `update`. |
+| `2` | Invalid CLI usage or an input, configuration, manifest, network, decode, or artifact-generation error prevented completion. This includes picker-driven `update` without interactive stdin and stdout. |
+| `130` | The user cancelled the `update` picker. |
 
 These categories apply after the CLI starts on a supported runtime. Escript
 installations require Erlang/OTP 28 or newer for every command. An unsupported
@@ -242,11 +245,16 @@ byte for byte.
 
 ## Structured output
 
-For SBOMs, we preserve support for the documented CycloneDX version and keep
-output valid against that version's schema. We can add schema-permitted fields
-and improve metadata. We do not promise a fixed JSON layout, field order, or
-identical bytes across tool releases. A new default CycloneDX version requires
-a major release; a minor release can offer another version through opt-in.
+For SBOMs, we preserve support for CycloneDX 1.6 JSON (the default) and
+SPDX 2.3 JSON (`--format=spdx-json`) within `1.x`, and keep output valid
+against the selected format's schema. Vulnerability and licence-text embedding
+remain CycloneDX-only. See the [SBOM guide](/docs/sbom) for each format's
+contents and limits.
+
+We can add schema-permitted fields and improve metadata. We do not promise a
+fixed JSON layout, field order, or identical bytes across tool releases.
+Changing the default SBOM format or schema version requires a major release;
+a minor release can offer another format or schema version through opt-in.
 
 Named `report`, `check`, and `vulns` commands support `--format=json` with
 [report schema 1](/docs/json-reports). Text remains the default.
