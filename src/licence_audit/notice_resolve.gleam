@@ -183,12 +183,12 @@ fn cached_spdx_file(
   #(Ok(notice.spdx_file(canonical, text)), None)
 }
 
-// Older final materials can contain licence text recovered from a branch.
+// Older materials can omit bundled nested licences hidden by a root NOTICE.
 fn final_key(package: notice.NoticePackage) -> Result(String, Nil) {
   use source <- result.try(source_identity(package))
   use metadata <- result.try(metadata_fingerprint(package))
   Ok(
-    "pkg:v3:"
+    "pkg:v4:"
     <> source
     <> ":metadata:"
     <> metadata
@@ -199,7 +199,7 @@ fn final_key(package: notice.NoticePackage) -> Result(String, Nil) {
 
 fn source_key(package: notice.NoticePackage) -> Result(String, Nil) {
   source_identity(package)
-  |> result.map(fn(identity) { "source:v2:" <> identity })
+  |> result.map(fn(identity) { "source:v3:" <> identity })
 }
 
 fn source_identity(package: notice.NoticePackage) -> Result(String, Nil) {
@@ -506,7 +506,7 @@ fn repo_licence_files(
   commit: String,
   clients: notice.Clients,
 ) -> #(Result(List(notice.NoticeFile), RepoFallbackError), Option(String)) {
-  let key = "repo:v2:" <> repository.describe(repo) <> "@" <> commit
+  let key = "repo:v3:" <> repository.describe(repo) <> "@" <> commit
   use cached <- cache_dir.with_warning(notice_cache.get_files(cache, key))
   case cached {
     Ok(files) -> #(Ok(notice.licence_files_only(files)), None)

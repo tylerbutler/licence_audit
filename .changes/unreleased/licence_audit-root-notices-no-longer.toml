@@ -3,4 +3,6 @@ kind = "Fixed"
 body = """
 #### Root notices no longer hide bundled nested licences.
 
-The `notices` command finds nested licence files when a package has a non-blank root `NOTICE` but no usable root licence. It keeps both the attribution and the bundled licence instead of using a repository or SPDX fallback."""
+The `notices` command finds nested licence files when a package has a non-blank root `NOTICE` but no usable root licence. It keeps both the attribution and the bundled licence instead of using a repository or SPDX fallback.
+
+Previously cached source, repository, and final notice materials are refreshed so existing caches do not retain the incomplete selection. Pinned SPDX records and repository tag results remain reusable."""
