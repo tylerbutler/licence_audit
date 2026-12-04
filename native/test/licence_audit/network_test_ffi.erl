@@ -5,6 +5,8 @@
     probe_owner_recovery/0, cancelled_open_replies/0, queued_open_deadline/0,
     preparation_failure/0,
     lose_guardian/0, unconfirmed_open/0,
+    shared_ipv6_hosts/0, late_ipv6_after_fallback/0, shared_warning_take/0,
+    warning_producer_take/0, command_state_isolation/0,
     with_project/2,
     now_ms/0, elapsed_ms/0, sleep/1]).
 
@@ -34,6 +36,191 @@ increment(State, Key) -> ets:update_counter(State, Key, 1, {Key, 0}).
 now_ms() -> erlang:system_time(millisecond).
 elapsed_ms() -> erlang:monotonic_time(millisecond).
 sleep(Milliseconds) -> timer:sleep(Milliseconds), nil.
+
+shared_ipv6_hosts() ->
+    isolated(fun() ->
+        network_ffi:with_command(fun() ->
+            Hosts = [<<"first.invalid">>, <<"second.invalid">>],
+            with_workers([fun() -> httpc_adaptive_ffi:remember_ipv6_host(Host) end
+                || Host <- Hosts], fun(Tag, Workers) ->
+                release_workers(Tag, Workers),
+                [nil, nil] = worker_results(Tag, Workers),
+                use_ipv6 = httpc_adaptive_ffi:selected_family(),
+                lists:foreach(fun(Host) ->
+                    true = httpc_adaptive_ffi:ipv6_host_verified(Host),
+                    %% Assert the per-host storage contract as well as behavior.
+                    %% The old shared-list implementation fails deterministically,
+                    %% independent of whether the two writes happened to overlap.
+                    [{{ipv6_host, Host}, true}] =
+                        ets:lookup(network_ffi:context(), {ipv6_host, Host})
+                end, Hosts),
+                false = httpc_adaptive_ffi:ipv6_host_verified(<<"other.invalid">>),
+                [] = ets:lookup(network_ffi:context(), ipv6_hosts),
+                nil
+            end)
+        end)
+    end).
+
+late_ipv6_after_fallback() ->
+    isolated(fun() ->
+        network_ffi:with_command(fun() ->
+            with_workers([fun() ->
+                httpc_adaptive_ffi:remember_ipv6_host(<<"late.invalid">>)
+            end], fun(Tag, Workers) ->
+                %% The worker has the shared context, but cannot remember until
+                %% fallback has completed. No probe lock serialises these calls.
+                httpc_adaptive_ffi:fallback_to_ipv4(<<"fallback">>),
+                release_workers(Tag, Workers),
+                [nil] = worker_results(Tag, Workers),
+                use_ipv4 = httpc_adaptive_ffi:selected_family(),
+                true = httpc_adaptive_ffi:ipv6_host_verified(<<"late.invalid">>),
+                {some, <<"fallback">>} = httpc_adaptive_ffi:take_warning(),
+                none = httpc_adaptive_ffi:take_warning(),
+                nil
+            end)
+        end)
+    end).
+
+%% Return the actual native Option values so the Gleam caller can check the
+%% boundary: exactly one Some("shared warning") and seven None values.
+shared_warning_take() ->
+    isolated(fun() ->
+        network_ffi:with_command(fun() ->
+            httpc_adaptive_ffi:fallback_to_ipv4(<<"shared warning">>),
+            with_workers(lists:duplicate(8, fun httpc_adaptive_ffi:take_warning/0),
+                fun(Tag, Workers) ->
+                    release_workers(Tag, Workers),
+                    Results = worker_results(Tag, Workers),
+                    [{some, <<"shared warning">>}] =
+                        [Result || Result <- Results, Result =/= none],
+                    none = httpc_adaptive_ffi:take_warning(),
+                    [] = ets:lookup(network_ffi:context(), warning),
+                    Results
+                end)
+        end)
+    end).
+
+warning_producer_take() ->
+    isolated(fun() ->
+        network_ffi:with_command(fun() ->
+            httpc_adaptive_ffi:fallback_to_ipv4(<<"first">>),
+            with_workers([
+                fun() -> httpc_adaptive_ffi:fallback_to_ipv4(<<"second">>) end,
+                fun httpc_adaptive_ffi:take_warning/0
+            ], fun(Tag, Workers) ->
+                release_workers(Tag, Workers),
+                [nil, Taken] = worker_results(Tag, Workers),
+                Remaining = httpc_adaptive_ffi:take_warning(),
+                %% Last-write-wins publication is unchanged. A take either
+                %% precedes or follows publication, never erases a newer value.
+                case {Taken, Remaining} of
+                    {{some, <<"first">>}, {some, <<"second">>}} -> ok;
+                    {{some, <<"second">>}, none} -> ok;
+                    Other -> error({warning_lost, Other})
+                end,
+                nil
+            end)
+        end)
+    end).
+
+command_state_isolation() ->
+    isolated(fun() ->
+        Previous = network_ffi:with_command(fun() ->
+            State = network_ffi:context(),
+            Caller = self(),
+            Caller = network_ffi:command_owner(),
+            httpc_adaptive_ffi:remember_ipv6_host(<<"previous.invalid">>),
+            httpc_adaptive_ffi:fallback_to_ipv4(<<"previous warning">>),
+            network_ffi:with_command(fun() ->
+                State = network_ffi:context(),
+                use_ipv4 = httpc_adaptive_ffi:selected_family()
+            end),
+            State
+        end),
+        undefined = ets:info(Previous),
+        undefined = network_ffi:context(),
+        network_ffi:with_command(fun() ->
+            unknown = httpc_adaptive_ffi:selected_family(),
+            false = httpc_adaptive_ffi:ipv6_host_verified(<<"previous.invalid">>),
+            none = httpc_adaptive_ffi:take_warning(),
+            nil
+        end),
+        %% Preserve explicit standalone seeding, translating the list to keys.
+        httpc_adaptive_ffi:remember_ipv6_host(<<"seed.invalid">>),
+        httpc_adaptive_ffi:fallback_to_ipv4(<<"standalone warning">>),
+        network_ffi:with_command(fun() ->
+            use_ipv4 = httpc_adaptive_ffi:selected_family(),
+            true = httpc_adaptive_ffi:ipv6_host_verified(<<"seed.invalid">>),
+            [] = ets:lookup(network_ffi:context(), ipv6_hosts),
+            none = httpc_adaptive_ffi:take_warning(),
+            nil
+        end),
+        {some, <<"standalone warning">>} = httpc_adaptive_ffi:take_warning(),
+        nil
+    end).
+
+%% A fresh process prevents helpers from changing the test caller's standalone
+%% state. These helpers need only OTP and the native modules, not Gun or weft.
+isolated(Action) ->
+    with_workers([fun() ->
+        erlang:erase({network_ffi, context}),
+        Action()
+    end], fun(Tag, Workers) ->
+        release_workers(Tag, Workers),
+        [Result] = worker_results(Tag, Workers),
+        Result
+    end).
+
+with_workers(Actions, Run) ->
+    Caller = self(),
+    Tag = make_ref(),
+    State = network_ffi:context(),
+    Workers = [spawn_monitor(fun() ->
+        erlang:put({network_ffi, context}, State),
+        Caller ! {Tag, self(), ready},
+        receive {Tag, go} -> ok
+        after 1000 -> error(state_worker_barrier_timeout)
+        end,
+        Result = Action(),
+        Caller ! {Tag, self(), {result, Result}}
+    end) || Action <- Actions],
+    try
+        lists:foreach(fun({Pid, _}) ->
+            receive {Tag, Pid, ready} -> ok
+            after 1000 -> error(state_worker_not_ready)
+            end
+        end, Workers),
+        Run(Tag, Workers)
+    after
+        %% Fresh monitors also work when worker_results consumed a crash DOWN.
+        Watches = [{Pid, erlang:monitor(process, Pid)} || {Pid, _} <- Workers],
+        lists:foreach(fun({Pid, _}) -> exit(Pid, kill) end, Workers),
+        lists:foreach(fun({Pid, Watch}) ->
+            receive {'DOWN', Watch, process, Pid, _} -> ok
+            after 1000 -> error(state_worker_not_stopped)
+            end
+        end, Watches),
+        lists:foreach(fun({_, Monitor}) ->
+            erlang:demonitor(Monitor, [flush])
+        end, Workers),
+        flush_state_messages(Tag)
+    end.
+
+release_workers(Tag, Workers) ->
+    lists:foreach(fun({Pid, _}) -> Pid ! {Tag, go} end, Workers).
+
+worker_results(Tag, Workers) ->
+    [receive
+        {Tag, Pid, {result, Result}} -> Result;
+        {'DOWN', Monitor, process, Pid, Reason} ->
+            error({state_worker_failed, Reason})
+    after 1000 -> error(state_worker_result_timeout)
+    end || {Pid, Monitor} <- Workers].
+
+flush_state_messages(Tag) ->
+    receive {Tag, _, _} -> flush_state_messages(Tag)
+    after 0 -> ok
+    end.
 
 lose_guardian() ->
     Guardian = erlang:get({network_ffi, guardian}),

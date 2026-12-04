@@ -1,7 +1,8 @@
 -module(network_ffi).
 -export([with_command/1, context/0, with_task/4, open/2,
     gun_options/1, before_close/1, tls_resources/1, tls_scope/1,
-    command_owner/0, state_get/2, state_put/2, shared_probe/2,
+    command_owner/0, state_get/2, state_put/2, state_put_new/2, state_take/2,
+    shared_probe/2,
     host_failures/1, record_host_failure/1, clear_host_failures/1,
     reset_retry_state/0, defer_host/2, host_wait/2]).
 
@@ -75,7 +76,14 @@ with_command(Action) ->
                     undefined -> ok;
                     Value -> ets:insert(State, {Key, Value})
                 end
-            end, [family, ipv6_hosts]),
+            end, [family]),
+            %% Standalone callers seed the command, but workers never share a
+            %% read-modify-write host list.
+            case erlang:get({httpc_adaptive_ffi, ipv6_hosts}) of
+                Hosts when is_list(Hosts) ->
+                    ets:insert(State, [{{ipv6_host, Host}, true} || Host <- Hosts]);
+                _ -> ok
+            end,
             Caller = self(),
             {Guardian, Monitor} = spawn_monitor(fun() ->
                 WorkerMonitor = erlang:monitor(process, Caller),
@@ -137,6 +145,34 @@ state_put(Key, Value) ->
         State -> ets:insert(State, {Key, Value})
     end,
     nil.
+
+%% IPv6 may initialise the family, but must never overwrite IPv4 fallback.
+state_put_new(Key, Value) ->
+    case context() of
+        undefined ->
+            case erlang:get({httpc_adaptive_ffi, Key}) of
+                undefined -> erlang:put({httpc_adaptive_ffi, Key}, Value);
+                _ -> ok
+            end;
+        State -> ets:insert_new(State, {Key, Value})
+    end,
+    nil.
+
+%% Removal is the linearisation point: a concurrent producer's next value
+%% cannot be erased by a consumer that previously read the old value.
+state_take(Key, Default) ->
+    case context() of
+        undefined ->
+            case erlang:erase({httpc_adaptive_ffi, Key}) of
+                undefined -> Default;
+                Value -> Value
+            end;
+        State ->
+            case ets:take(State, Key) of
+                [] -> Default;
+                [{Key, Value}] -> Value
+            end
+    end.
 
 host_failures(Host) ->
     case state_get({cutoff, Host}, false) of

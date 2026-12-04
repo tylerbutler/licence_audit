@@ -211,11 +211,18 @@ selected_family() ->
     end.
 
 ipv6_host_verified(Host) ->
-    lists:member(Host, ipv6_hosts()).
+    case network_ffi:context() of
+        undefined -> lists:member(Host, ipv6_hosts());
+        _ -> network_ffi:state_get({ipv6_host, Host}, false)
+    end.
 
 remember_ipv6_host(Host) ->
-    network_ffi:state_put(family, ipv6),
-    network_ffi:state_put(ipv6_hosts, lists:usort([Host | ipv6_hosts()])),
+    network_ffi:state_put_new(family, ipv6),
+    case network_ffi:context() of
+        undefined ->
+            network_ffi:state_put(ipv6_hosts, lists:usort([Host | ipv6_hosts()]));
+        _ -> network_ffi:state_put({ipv6_host, Host}, true)
+    end,
     nil.
 
 fallback_to_ipv4(Warning) ->
@@ -228,11 +235,9 @@ select_ipv4() ->
     nil.
 
 take_warning() ->
-    case network_ffi:state_get(warning, undefined) of
+    case network_ffi:state_take(warning, undefined) of
         undefined -> none;
-        Warning ->
-            network_ffi:state_put(warning, undefined),
-            {some, Warning}
+        Warning -> {some, Warning}
     end.
 
 ipv6_hosts() ->

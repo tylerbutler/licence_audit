@@ -11,6 +11,13 @@ import licence_audit/network_retry_test
 @external(erlang, "httpc_adaptive_test_ffi", "reset")
 fn reset() -> Nil
 
+@external(erlang, "httpc_adaptive_test_ffi", "standalone_state")
+fn standalone_state() -> Nil
+
+pub fn standalone_state_keeps_hosts_sticky_ipv4_and_atomic_warning_take_test() {
+  standalone_state()
+}
+
 type Family {
   Inet
   Inet6

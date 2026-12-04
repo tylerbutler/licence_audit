@@ -2,7 +2,39 @@
 -export([request_with_invalid_options/1, reset/0, with_http_response/2,
     with_script/2, scripted_request/1, now_ms/0, elapsed_ms/0, sleep/1,
     attempts/0, waits/0, record_request/1, requests/0, with_retry_response/2,
-    with_backlog_response/2, with_retry_responses/2, with_recorded_response/2]).
+    with_backlog_response/2, with_retry_responses/2, with_recorded_response/2,
+    standalone_state/0]).
+
+standalone_state() ->
+    undefined = network_ffi:context(),
+    Keys = [family, ipv6_hosts, warning],
+    Saved = [{Key, erlang:erase({httpc_adaptive_ffi, Key})} || Key <- Keys],
+    try
+        unknown = httpc_adaptive_ffi:selected_family(),
+        false = httpc_adaptive_ffi:ipv6_host_verified(<<"first.invalid">>),
+        none = httpc_adaptive_ffi:take_warning(),
+        httpc_adaptive_ffi:remember_ipv6_host(<<"first.invalid">>),
+        httpc_adaptive_ffi:remember_ipv6_host(<<"second.invalid">>),
+        httpc_adaptive_ffi:remember_ipv6_host(<<"first.invalid">>),
+        use_ipv6 = httpc_adaptive_ffi:selected_family(),
+        [<<"first.invalid">>, <<"second.invalid">>] =
+            erlang:get({httpc_adaptive_ffi, ipv6_hosts}),
+        httpc_adaptive_ffi:fallback_to_ipv4(<<"standalone">>),
+        httpc_adaptive_ffi:remember_ipv6_host(<<"late.invalid">>),
+        use_ipv4 = httpc_adaptive_ffi:selected_family(),
+        true = httpc_adaptive_ffi:ipv6_host_verified(<<"first.invalid">>),
+        true = httpc_adaptive_ffi:ipv6_host_verified(<<"second.invalid">>),
+        true = httpc_adaptive_ffi:ipv6_host_verified(<<"late.invalid">>),
+        {some, <<"standalone">>} = httpc_adaptive_ffi:take_warning(),
+        none = httpc_adaptive_ffi:take_warning(),
+        undefined = erlang:get({httpc_adaptive_ffi, warning}),
+        nil
+    after
+        lists:foreach(fun
+            ({Key, undefined}) -> erlang:erase({httpc_adaptive_ffi, Key});
+            ({Key, Value}) -> erlang:put({httpc_adaptive_ffi, Key}, Value)
+        end, Saved)
+    end.
 
 with_script(Responses, Action) ->
     reset(),
