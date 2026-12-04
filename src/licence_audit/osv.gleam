@@ -655,7 +655,14 @@ fn range_contains(range: AffectedRange, version: String) -> Bool {
               None | Some(#("0", _)) -> Ok(True)
               Some(#(previous, _)) ->
                 semver.compare(bound, previous)
-                |> result.map(fn(comparison) { comparison != order.Lt })
+                |> result.map(fn(comparison) {
+                  case comparison {
+                    order.Gt -> True
+                    // Closing transitions win ties; LastAffected applies only after its bound.
+                    order.Eq -> !active
+                    order.Lt -> False
+                  }
+                })
             })
             Ok(case newer {
               True -> Some(#(bound, active))

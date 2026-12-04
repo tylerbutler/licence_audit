@@ -1,0 +1,6 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### OSV range bounds no longer depend on event order.
+
+Vulnerability reports and checks now apply equal-version OSV range events in a consistent order. Fixed bounds exclude the matching version, and last-affected bounds include it but exclude later versions, even when an introduction has the same version."""

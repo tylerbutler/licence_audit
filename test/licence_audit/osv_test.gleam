@@ -731,6 +731,45 @@ pub fn affected_version_ranges_select_only_applicable_scores_test() -> Nil {
   })
 }
 
+pub fn equal_version_range_events_are_independent_of_input_order_test() -> Nil {
+  let introduced = "{\"introduced\":\"1.0.0\"}"
+  let fixed = "{\"fixed\":\"1.0.0+build\"}"
+  let last_affected = "{\"last_affected\":\"1.0.0\"}"
+  let introduced_zero = "{\"introduced\":\"0\"}"
+  use #(first, second, third, at_bound, after_bound) <- list.each([
+    #(introduced_zero, fixed, introduced, False, False),
+    #(introduced_zero, last_affected, introduced, True, False),
+    #(introduced, fixed, last_affected, False, False),
+    #(introduced_zero, fixed, last_affected, False, False),
+    #(introduced_zero, "{\"limit\":\"1.0.0\"}", introduced, False, False),
+  ])
+  use events <- list.each([
+    [first, second, third],
+    [second, third, first],
+    [third, first, second],
+  ])
+  use events <- list.each([events, list.reverse(events)])
+  let assert Ok(vuln) =
+    osv.decode_vuln_body(
+      "{\"affected\":[{\"package\":{\"purl\":\"pkg:hex/example\"},\"ranges\":[{\"type\":\"SEMVER\",\"events\":["
+        <> string.join(events, ",")
+        <> "]}],\"severity\":[{\"type\":\"CVSS_V3\",\"score\":\"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\"}]}]}",
+      "OSV-equal-bounds",
+    )
+  use #(version, affected) <- list.each([
+    #("1.0.0", at_bound),
+    #("1.0.0+other", at_bound),
+    #("1.0.1", after_bound),
+  ])
+  should.equal(
+    osv.for_package(vuln, "pkg:hex/example@" <> version).severity,
+    case affected {
+      True -> osv.Critical
+      False -> osv.UnknownSeverity
+    },
+  )
+}
+
 pub fn git_package_scores_do_not_cross_subpaths_or_order_commit_hashes_test() -> Nil {
   let commit = "0123456789abcdef0123456789abcdef01234567"
   let assert Ok(vuln) =
