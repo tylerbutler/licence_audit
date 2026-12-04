@@ -749,6 +749,120 @@ pub fn advisory_overlap_is_a_config_error_in_both_commands_test() {
   })
 }
 
+pub fn github_subpath_and_uppercase_commit_exceptions_match_in_both_commands_test() {
+  use #(name, commit, directory, fragment) <- list.each([
+    #("uppercase", string.repeat("AB12", 10), "", ""),
+    #(
+      "subpath",
+      string.repeat("aB12", 16),
+      ", path = \"./packages//My Package/./\"",
+      "#packages/My%20Package",
+    ),
+  ])
+  let purl = "pkg:github/owner/repo@" <> commit <> fragment
+  let configured = string.replace(purl, commit, string.lowercase(commit))
+  let root =
+    project(
+      "github_identity_" <> name,
+      advisory_waiver(configured, "CVE-2026-12345", ""),
+    )
+  let assert Ok(_) =
+    simplifile.write(
+      to: root <> "/manifest.toml",
+      contents: manifest
+        |> string.replace(string.repeat("a", 40), commit)
+        |> string.replace(
+          "commit = \"" <> commit <> "\"",
+          "commit = \"" <> commit <> "\"" <> directory,
+        ),
+    )
+  let query = fn(purls) {
+    assert list.contains(purls, purl)
+    Ok(
+      list.map(purls, fn(identity) {
+        osv.BatchEntry(purl: identity, vuln_ids: case identity == purl {
+          True -> ["OSV-lookup"]
+          False -> []
+        })
+      }),
+    )
+  }
+  use command <- list.each([["check", "--checks=vulns"], ["vulns"]])
+  let result = run(root, command, clean_licences, query, detail)
+  should.equal(result.exit_code, 0)
+  assert string.contains(result.output, "excepted #1")
+  assert !string.contains(result.output, "unused #1")
+  let result =
+    run(
+      root,
+      list.append(command, ["--format=json"]),
+      clean_licences,
+      query,
+      detail,
+    )
+  should.equal(result.exit_code, 0)
+  let decoder = {
+    use schema <- decode.field("schema_version", decode.int)
+    use rows <- decode.subfield(
+      ["vulnerabilities", "rows"],
+      decode.list({
+        use identity <- decode.field("purl", decode.string)
+        use decision <- decode.subfield(
+          ["exception_decision", "status"],
+          decode.string,
+        )
+        decode.success(#(identity, decision))
+      }),
+    )
+    decode.success(#(schema, rows))
+  }
+  should.equal(
+    json.parse(result.output, decoder),
+    Ok(#(1, [#(purl, "excepted")])),
+  )
+}
+
+pub fn github_commit_case_preserves_unavailable_coverage_in_text_and_json_test() {
+  let commit = string.repeat("AB12", 10)
+  let purl = "pkg:github/owner/repo@" <> string.lowercase(commit)
+  let root =
+    project("github_unavailable", advisory_waiver(purl, "CVE-2026-12345", ""))
+  let assert Ok(_) =
+    simplifile.write(
+      to: root <> "/manifest.toml",
+      contents: string.replace(manifest, string.repeat("a", 40), commit),
+    )
+  let query = fn(_) { Error(osv.NetworkFailure("connection refused")) }
+  use command <- list.each([["check", "--checks=vulns"], ["vulns"]])
+  let result = run(root, command, clean_licences, query, detail)
+  should.equal(result.exit_code, 2)
+  assert string.contains(result.output, "not evaluated: OSV request failed")
+  assert !string.contains(result.output, "unused #1")
+  let result =
+    run(
+      root,
+      list.append(command, ["--format=json"]),
+      clean_licences,
+      query,
+      detail,
+    )
+  should.equal(result.exit_code, 2)
+  let decoder =
+    decode.at(
+      ["summary", "exception_coverage", "entries"],
+      decode.list({
+        use status <- decode.field("status", decode.string)
+        use reason <- decode.field("reason", decode.string)
+        use identity <- decode.subfield(["exception", "purl"], decode.string)
+        decode.success(#(status, reason, identity))
+      }),
+    )
+  should.equal(
+    json.parse(result.output, decoder),
+    Ok([#("not_evaluated", "OSV request failed", purl)]),
+  )
+}
+
 pub fn ambiguous_locked_identity_is_rejected_before_osv_query_test() {
   let root =
     project(

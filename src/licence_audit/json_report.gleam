@@ -492,7 +492,7 @@ fn exception_coverage_to_json(
       case list.contains(matched, entry.number) {
         True -> #("matched", None)
         False ->
-          case list.key_find(unavailable, entry.purl) {
+          case exception.unavailable_reason(unavailable, entry.purl) {
             Ok(reason) -> #("not_evaluated", Some(reason))
             Error(_) -> #("unused", None)
           }

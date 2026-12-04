@@ -7,6 +7,7 @@ import gleam/result
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
+import gleam/uri
 import licence_audit/semver
 import licence_audit/spdx_expression
 import licence_audit/toml
@@ -65,7 +66,7 @@ pub fn describe_error(error: Error) -> String {
     LicenceRequiresHex -> "licence exceptions require a pkg:hex identity"
     InvalidExpiryType -> "expires must be a quoted YYYY-MM-DD string"
     InvalidPurl ->
-      "purl must be pkg:hex/<name>@<exact-version> or pkg:github/<owner>/<repo>@<full-commit> (lowercase, without qualifiers or subpaths)"
+      "purl must be pkg:hex/<name>@<exact-version> or pkg:github/<owner>/<repo>@<full-commit>[#<normalized-subpath>] (lowercase package identities, 40 or 64 hexadecimal commit characters, without qualifiers)"
     InvalidDate -> "expires must be a valid YYYY-MM-DD date"
     OverlappingEntries(first, second) -> overlap_message(first, second)
     AmbiguousIdentity(entry) ->
@@ -176,8 +177,13 @@ fn validate_purl(purl: String) -> Result(Nil, Error) {
         ["pkg:github", owner, repo] ->
           characters(owner, "abcdefghijklmnopqrstuvwxyz0123456789-")
           && characters(repo, "abcdefghijklmnopqrstuvwxyz0123456789-_.")
-          && { string.length(version) == 40 || string.length(version) == 64 }
-          && characters(version, "0123456789abcdef")
+          && case string.split(version, "#") {
+            [commit] -> valid_commit(commit)
+            [commit, subpath] ->
+              valid_commit(commit)
+              && list.all(string.split(subpath, "/"), valid_subpath_segment)
+            _ -> False
+          }
         _ -> False
       }
     _ -> False
@@ -186,6 +192,54 @@ fn validate_purl(purl: String) -> Result(Nil, Error) {
     True -> Ok(Nil)
     False -> Error(InvalidPurl)
   }
+}
+
+fn valid_commit(commit: String) -> Bool {
+  { string.length(commit) == 40 || string.length(commit) == 64 }
+  && characters(commit, "0123456789abcdefABCDEF")
+}
+
+fn valid_subpath_segment(segment: String) -> Bool {
+  case uri.percent_decode(segment) {
+    Error(_) -> False
+    Ok(decoded) ->
+      decoded != ""
+      && decoded != "."
+      && decoded != ".."
+      && !string.contains(decoded, "/")
+      && !string.contains(decoded, "\\")
+      && !string.contains(decoded, ":")
+      && uri.percent_encode(decoded) == segment
+  }
+}
+
+fn purl_identity(purl: String) -> String {
+  case purl {
+    "pkg:github/" <> rest -> {
+      let #(package, revision) =
+        string.split_once(rest, "@") |> result.unwrap(#(rest, ""))
+      let #(commit, subpath) =
+        string.split_once(revision, "#") |> result.unwrap(#(revision, ""))
+      "pkg:github/"
+      <> package
+      <> "@"
+      <> string.lowercase(commit)
+      <> case subpath {
+        "" -> ""
+        _ -> "#" <> subpath
+      }
+    }
+    _ -> purl
+  }
+}
+
+pub fn unavailable_reason(
+  unavailable: List(#(String, String)),
+  purl: String,
+) -> Result(String, Nil) {
+  unavailable
+  |> list.find(fn(pair) { purl_identity(pair.0) == purl_identity(purl) })
+  |> result.map(fn(pair) { pair.1 })
 }
 
 pub fn validate_date(date: String) -> Result(Nil, Error) {
@@ -229,7 +283,7 @@ pub fn validate_unique(entries: List(Exception)) -> Result(Nil, Error) {
     [entry, ..rest] ->
       case
         list.find(rest, fn(other) {
-          entry.purl == other.purl
+          purl_identity(entry.purl) == purl_identity(other.purl)
           && findings_match(entry.finding, other.finding)
         })
       {
@@ -257,7 +311,14 @@ pub fn validate_identities(
   purls: List(String),
 ) -> Result(Nil, Error) {
   list.try_each(entries, fn(entry) {
-    case list.length(list.filter(purls, fn(purl) { purl == entry.purl })) > 1 {
+    case
+      list.length(
+        list.filter(purls, fn(purl) {
+          purl_identity(purl) == purl_identity(entry.purl)
+        }),
+      )
+      > 1
+    {
       True -> Error(AmbiguousIdentity(entry))
       False -> Ok(Nil)
     }
@@ -273,7 +334,7 @@ pub fn decide(
 ) -> Result(Decision, Error) {
   let matches =
     list.filter(entries, fn(entry) {
-      entry.purl == purl
+      purl_identity(entry.purl) == purl_identity(purl)
       && case entry.finding, finding {
         Advisory(configured), Advisory(id) ->
           configured == id || list.contains(aliases, configured)
@@ -368,7 +429,7 @@ pub fn summary(
           case list.contains(matched, entry.number) {
             True -> "matched"
             False ->
-              case list.key_find(unavailable, entry.purl) {
+              case unavailable_reason(unavailable, entry.purl) {
                 Ok(reason) -> "not evaluated: " <> reason
                 Error(_) -> "unused"
               }

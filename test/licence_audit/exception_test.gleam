@@ -5,8 +5,10 @@ import gleam/time/timestamp
 import gleeunit/should
 import licence_audit/config
 import licence_audit/exception
+import licence_audit/manifest
 import licence_audit/osv
 import licence_audit/policy
+import licence_audit/sbom
 
 fn entry(finding: exception.Finding) -> exception.Exception {
   exception.Exception(
@@ -92,6 +94,10 @@ pub fn exact_purl_validation_test() {
     "pkg:hex/Example@1.2.3",
     "pkg:github/owner/repo@main",
     "pkg:github/owner/repo@abc1234",
+    "pkg:github/Owner/repo@" <> string.repeat("a", 40),
+    "pkg:github/owner/repo@" <> string.repeat("g", 40),
+    "pkg:github/owner/repo@" <> string.repeat("a", 39),
+    "pkg:github/owner/repo@" <> string.repeat("a", 65),
     "pkg:generic/example@1.2.3",
   ]
   |> list.each(fn(purl) {
@@ -107,6 +113,117 @@ pub fn exact_purl_validation_test() {
     let assert Ok(_) =
       parse(string.replace(base, "pkg:hex/example@1.2.3", purl))
   })
+}
+
+pub fn github_fragments_require_normalized_safe_segments_test() {
+  let identity = "pkg:github/owner/repo@" <> string.repeat("A", 40)
+  use fragment <- list.each([
+    "",
+    "/absolute",
+    "trailing/",
+    "empty//segment",
+    ".",
+    "..",
+    "packages/../other",
+    "packages/./other",
+    "%2E%2E",
+    "%2Fabsolute",
+    "packages%2Fother",
+    "packages%5Cother",
+    "C%3A",
+    "raw space",
+    "raw?qualifier=value",
+    "extra#fragment",
+    "bad%",
+    "bad%GG",
+    "bad%FF",
+    "%70ackages",
+    "space%2fother",
+  ])
+  let assert Error(config.InvalidException(_)) =
+    parse(string.replace(
+      base,
+      "pkg:hex/example@1.2.3",
+      identity <> "#" <> fragment,
+    ))
+}
+
+pub fn emitted_github_purls_roundtrip_through_exceptions_test() {
+  use commit <- list.each([
+    string.repeat("a", 40),
+    string.repeat("AB12", 10),
+    string.repeat("aB12", 16),
+  ])
+  use path <- list.each([
+    None,
+    Some("./packages//My Package/./"),
+    Some("packages/percent%/hash#at@question?"),
+  ])
+  let package =
+    manifest.SbomEntry(
+      name: "git_dep",
+      version: "0.1.0",
+      requirements: [],
+      provenance: manifest.GitProvenance(
+        "https://github.com/Owner/Repo",
+        commit,
+        path,
+      ),
+    )
+  let assert Ok(purl) = sbom.purl_for(package)
+  let assert Ok(parsed) =
+    parse(string.replace(base, "pkg:hex/example@1.2.3", purl))
+  let assert [waiver] = parsed.exceptions
+  should.equal(waiver.purl, purl)
+  should.equal(
+    exception.decide(
+      [waiver],
+      string.replace(purl, commit, string.lowercase(commit)),
+      waiver.finding,
+      [],
+      "2026-12-01",
+    ),
+    Ok(exception.Excepted(waiver)),
+  )
+}
+
+pub fn github_commit_case_uses_one_identity_without_folding_subpaths_test() {
+  let commit = string.repeat("AB12", 10)
+  let purl = "pkg:github/owner/repo@" <> commit <> "#packages/My%20Package"
+  let first =
+    exception.Exception(..entry(exception.Advisory("GHSA-example")), purl:)
+  let lower = string.replace(purl, commit, string.lowercase(commit))
+  let second = exception.Exception(..first, number: 2, purl: lower)
+  should.equal(
+    exception.validate_unique([first, second]),
+    Error(exception.OverlappingEntries(first, second)),
+  )
+  should.equal(
+    exception.decide([first, second], lower, first.finding, [], "2026-12-01"),
+    Error(exception.OverlappingEntries(first, second)),
+  )
+  should.equal(
+    exception.validate_identities([first], [purl, lower]),
+    Error(exception.AmbiguousIdentity(first)),
+  )
+  use other <- list.each([
+    string.replace(lower, "#packages/My%20Package", ""),
+    string.replace(lower, "My%20Package", "my%20Package"),
+    string.replace(lower, "My%20Package", "Other"),
+    string.replace(lower, string.lowercase(commit), string.repeat("b", 40)),
+  ])
+  should.equal(
+    exception.decide([first], other, first.finding, [], "2026-12-01"),
+    Ok(exception.Unaccepted),
+  )
+  should.equal(
+    exception.validate_unique([
+      first,
+      exception.Exception(..second, purl: other),
+    ]),
+    Ok(Nil),
+  )
+  should.equal(exception.validate_identities([first], [lower, other]), Ok(Nil))
 }
 
 pub fn selectors_require_only_their_own_fields_test() {

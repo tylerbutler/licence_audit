@@ -55,7 +55,10 @@ coverage. OSV requests use the shared [network retry limits](/docs/network-and-c
 Hex queries identify the package and locked version. GitHub queries send the
 locked commit through OSV's `commit` field. Reports, scoped exceptions, and
 SBOM component references keep the full GitHub purl, including any `#subpath`;
-the commit query excludes that path. These query rules also apply
+the commit query excludes that path. Scoped exceptions match hexadecimal
+commits without regard to letter case, but preserve case-sensitive subpaths.
+An exception for one subpath does not accept findings for another subpath
+or the repository root. These query rules also apply
 to `check --checks=vulns`, `check --checks=all`, and `sbom --vulns`.
 
 ## JSON output
