@@ -383,12 +383,10 @@ pub fn cache_key_includes_version_test() {
 }
 
 pub fn cache_reuses_metadata_for_seven_days_test() {
-  list.each([172_800, 604_740, 604_860], fn(age_seconds) {
+  let now = 1_000_000
+  list.each([-1, 0, 172_800, 604_799, 604_800, 604_801], fn(age_seconds) {
     let path = fresh_path("ttl_" <> int.to_string(age_seconds))
     let assert Ok(table) = cache_dir.open_table(Some(path), "hex-v2", "test")
-    let #(now, _) =
-      timestamp.system_time()
-      |> timestamp.to_unix_seconds_and_nanoseconds
     list.each(["reported", "quiet"], fn(name) {
       let key = name <> "@1.0.0"
       let assert Ok(_) =
@@ -400,12 +398,15 @@ pub fn cache_reuses_metadata_for_seven_days_test() {
         )
     })
 
-    let handle = cache.open(cache.Enabled(path: Some(path)))
+    let handle =
+      cache.open(cache.Enabled(path: Some(path)))
+      |> cache.with_clock(fn() { now })
+    let expired = age_seconds < 0 || age_seconds >= 604_800
     let fetcher = fn(_name) {
-      should.be_true(age_seconds > 604_800)
+      should.be_true(expired)
       Ok(metadata_with_publisher("fresh"))
     }
-    let expected = case age_seconds > 604_800 {
+    let expected = case expired {
       True -> Some("fresh")
       False -> Some("cached")
     }
@@ -416,6 +417,16 @@ pub fn cache_reuses_metadata_for_seven_days_test() {
     let assert #(Ok(quiet_metadata), None) =
       cache.fetch_cached_quiet(handle, "quiet", "1.0.0", fetcher)
     should.equal(quiet_metadata.publisher, expected)
+    list.each(["reported", "quiet"], fn(name) {
+      let assert Ok(entry) = cache_dir.lookup_entry(table, name <> "@1.0.0")
+      should.equal(
+        entry.cached_at,
+        Some(case expired {
+          True -> now
+          False -> now - age_seconds
+        }),
+      )
+    })
     let assert None = cache.close(handle)
   })
 }
@@ -539,6 +550,35 @@ pub fn fetch_failure_falls_back_to_stale_entry_test() {
   let assert True = any_contains(warning_messages(rep), "stale cached metadata")
   let assert True = any_contains(warning_messages(rep), "connection refused")
   let assert None = cache.close(handle)
+}
+
+pub fn fetch_failure_keeps_expired_timestamp_entries_test() {
+  let now = 1_000_000
+  list.each([-1, 604_800], fn(age_seconds) {
+    let path = fresh_path("timestamp_fallback_" <> int.to_string(age_seconds))
+    let assert Ok(table) = cache_dir.open_table(Some(path), "hex-v2", "test")
+    let cached = metadata_with_publisher("cached-owner")
+    let assert Ok(Nil) =
+      cache_dir.insert_at(
+        table,
+        "example@1.0.0",
+        hex.encode_cache_entry(cached),
+        Some(now - age_seconds),
+      )
+    let handle =
+      cache.open(cache.Enabled(Some(path)))
+      |> cache.with_clock(fn() { now })
+    let failing = fn(_name) { Error(hex.NetworkFailure("connection refused")) }
+    let #(result, rep) =
+      cache.wrap(handle, failing)(pkg("example", "1.0.0"), reporter())
+    should.equal(result, Ok(cached))
+    should.be_true(any_contains(detail_messages(rep), "Cache miss"))
+    should.be_true(any_contains(warning_messages(rep), "stale cached metadata"))
+    let assert #(Ok(quiet), None) =
+      cache.fetch_cached_quiet(handle, "example", "1.0.0", failing)
+    should.equal(quiet, cached)
+    let assert None = cache.close(handle)
+  })
 }
 
 pub fn fetch_failure_without_cache_entry_propagates_error_test() {

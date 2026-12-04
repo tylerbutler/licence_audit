@@ -33,7 +33,11 @@ pub fn mode_for(no_cache: Bool, cache_path: Option(String)) -> Mode {
 
 /// Opaque cache handle. Holds a store when caching is enabled and available.
 pub opaque type Cache {
-  Cache(table: Option(cache_dir.Store), warning: Option(String))
+  Cache(
+    table: Option(cache_dir.Store),
+    warning: Option(String),
+    clock: fn() -> Int,
+  )
 }
 
 const cache_entry_ttl_seconds = 604_800
@@ -59,14 +63,24 @@ fn cache_directory() -> String {
 /// `close`.
 pub fn open(mode: Mode) -> Cache {
   case mode {
-    Disabled -> Cache(table: None, warning: None)
+    Disabled -> Cache(table: None, warning: None, clock: now_seconds)
     Enabled(path) ->
       case cache_dir.open_table(path, cache_directory(), "licence") {
-        Ok(table) -> Cache(table: Some(table), warning: None)
+        Ok(table) ->
+          Cache(table: Some(table), warning: None, clock: now_seconds)
         Error(error) ->
-          Cache(table: None, warning: Some(cache_dir.describe_error(error)))
+          Cache(
+            table: None,
+            warning: Some(cache_dir.describe_error(error)),
+            clock: now_seconds,
+          )
       }
   }
+}
+
+/// Set the clock used for mutable metadata, in seconds since the Unix epoch.
+pub fn with_clock(cache: Cache, clock: fn() -> Int) -> Cache {
+  Cache(..cache, clock:)
 }
 
 /// Return the warning from opening the cache. Operations return their own
@@ -96,7 +110,7 @@ pub fn wrap(
         #(fetcher(package.name), reporter)
       }
       Some(table) -> {
-        let #(cached, warning) = lookup_entry(table, key)
+        let #(cached, warning) = lookup_entry(table, key, cache.clock())
         let reporter = defer_warning(reporter, warning)
         case cached {
           Ok(metadata) -> {
@@ -109,7 +123,13 @@ pub fn wrap(
                 reporter,
                 "Cache miss for " <> key <> "; fetching from Hex",
               )
-            fetch_and_store(table, key, fetcher(package.name), reporter)
+            fetch_and_store(
+              table,
+              key,
+              fetcher(package.name),
+              reporter,
+              cache.clock(),
+            )
           }
         }
       }
@@ -134,10 +154,15 @@ pub fn fetch_cached_quiet(
     None -> #(fetcher(name), None)
     Some(table) -> {
       let key = name <> "@" <> version
-      use cached <- cache_dir.with_warning(lookup_entry(table, key))
+      use cached <- cache_dir.with_warning(lookup_entry(
+        table,
+        key,
+        cache.clock(),
+      ))
       case cached {
         Ok(metadata) -> #(Ok(metadata), None)
-        Error(_) -> fetch_and_store_quiet(table, key, fetcher(name))
+        Error(_) ->
+          fetch_and_store_quiet(table, key, fetcher(name), cache.clock())
       }
     }
   }
@@ -224,10 +249,11 @@ fn fetch_and_store_quiet(
   table: cache_dir.Store,
   key: String,
   fetched: Result(hex.PackageMetadata, hex.Error),
+  now: Int,
 ) -> #(Result(hex.PackageMetadata, hex.Error), Option(String)) {
   case fetched {
     Ok(metadata) -> {
-      #(Ok(metadata), write_warning(store_quiet(table, key, metadata)))
+      #(Ok(metadata), write_warning(store_quiet(table, key, metadata, now)))
     }
     Error(error) -> {
       use cached <- cache_dir.with_warning(lookup_stale(table, key))
@@ -243,18 +269,15 @@ fn store_quiet(
   table: cache_dir.Store,
   key: String,
   metadata: hex.PackageMetadata,
+  now: Int,
 ) -> Result(Nil, cache_dir.Error) {
-  cache_dir.insert_at(
-    table,
-    key,
-    hex.encode_cache_entry(metadata),
-    Some(now_seconds()),
-  )
+  cache_dir.insert_at(table, key, hex.encode_cache_entry(metadata), Some(now))
 }
 
 fn lookup_entry(
   table: cache_dir.Store,
   key: String,
+  now: Int,
 ) -> #(Result(hex.PackageMetadata, Nil), Option(String)) {
   // A stored value that no longer parses (e.g. partial format drift) is
   // reported as a miss so the caller refetches rather than failing.
@@ -263,7 +286,7 @@ fn lookup_entry(
       let metadata = case hex.decode_cache_entry(entry.value) {
         Error(_) -> Error(Nil)
         Ok(metadata) ->
-          case cache_entry_expired(entry.cached_at) {
+          case cache_entry_expired(entry.cached_at, now) {
             True -> Error(Nil)
             False -> Ok(metadata)
           }
@@ -280,11 +303,12 @@ fn fetch_and_store(
   key: String,
   fetched: Result(hex.PackageMetadata, hex.Error),
   reporter: progress.Reporter,
+  now: Int,
 ) -> #(Result(hex.PackageMetadata, hex.Error), progress.Reporter) {
   case fetched {
     Error(error) -> fall_back_to_stale(table, key, error, reporter)
     Ok(metadata) -> {
-      let reporter = case store_quiet(table, key, metadata) {
+      let reporter = case store_quiet(table, key, metadata, now) {
         Ok(_) ->
           progress.detail(reporter, "Cached licence metadata for " <> key)
         Error(error) ->
@@ -364,10 +388,10 @@ fn defer_warning(
   }
 }
 
-fn cache_entry_expired(cached_at: Option(Int)) -> Bool {
+fn cache_entry_expired(cached_at: Option(Int), now: Int) -> Bool {
   case cached_at {
     None -> True
-    Some(seconds) -> now_seconds() - seconds > cache_entry_ttl_seconds
+    Some(seconds) -> seconds > now || now - seconds >= cache_entry_ttl_seconds
   }
 }
 
