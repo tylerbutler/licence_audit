@@ -1,0 +1,7 @@
+package = "licence_audit"
+kind = "Fixed"
+body = '''
+#### Advisory detail failures preserve first-seen order.
+
+Vulnerability checks now report advisory detail failures in the order that OSV first returns the advisory IDs, including scans with more than 32 distinct IDs. The first operational error in JSON output follows the same order, and repeated IDs are fetched only once.
+'''
