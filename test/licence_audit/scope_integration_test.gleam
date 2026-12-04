@@ -499,8 +499,7 @@ pub fn all_scope_keeps_production_paths_and_failing_trees_test() -> Nil {
     use path <- decode.field("dependency_path", decode.list(decode.string))
     decode.success(#(package, scope, path))
   }
-  let rows_decoder =
-    decode.field("licences", decode.field("rows", decode.list(row_decoder)))
+  let rows_decoder = decode.at(["licences", "rows"], decode.list(row_decoder))
   let assert Ok(rows) = json.parse(document.output, rows_decoder)
   should.equal(
     list.find(rows, fn(row) { row.0 == "shared" }),
