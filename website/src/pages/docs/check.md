@@ -339,9 +339,19 @@ reason = "Reviewed the affected code at this commit."
 
 Copy the full locked commit, not a branch, tag, or abbreviated hash. Use
 lowercase package identities and full hexadecimal Git object IDs (40 or 64
-characters). Hex versions support exact prerelease and build suffixes.
-Wildcards, version ranges, purl qualifiers, subpaths, and other sources are
-not supported. A version or commit update does not inherit the old exception.
+characters). Commit matching ignores hexadecimal letter case. Hex versions
+support exact prerelease and build suffixes.
+
+For a GitHub subdirectory dependency, copy the full purl emitted by `sbom`,
+including its normalized `#subpath`, for example
+`pkg:github/owner/repo@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#packages/My%20Package`.
+Subpaths are case-sensitive, use `/` between directories, and percent-encode
+each directory name. Empty segments, `.` and `..`, absolute paths, and encoded
+path separators are not supported. An exception for one subpath does not apply
+to the repository root or another subpath.
+
+Wildcards, version ranges, purl qualifiers, and other sources are not supported.
+A version, commit, or subpath update does not inherit the old exception.
 
 Advisory IDs are case-sensitive. Match only the record's primary ID or its
 explicit `aliases`; related IDs, text mentions, and alias chains do not
