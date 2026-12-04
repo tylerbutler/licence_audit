@@ -132,9 +132,64 @@ pub fn required_identifiers_unions_and_dedupes_test() {
 }
 
 pub fn required_identifiers_fails_on_any_ref_test() {
+  [
+    "LicenseRef-Custom",
+    "LicenseRef-custom",
+    "DocumentRef-project:LicenseRef-Custom",
+    "DocumentRef-Project:LicenseRef-custom",
+  ]
+  |> list.each(fn(reference) {
+    should.equal(spdx.required_identifiers(["MIT", reference]), Error(Nil))
+  })
+}
+
+pub fn required_identifiers_dedupes_standard_case_preserving_order_test() {
   should.equal(
-    spdx.required_identifiers(["MIT", "LicenseRef-Custom"]),
-    Error(Nil),
+    spdx.required_identifiers([
+      "mit", "MIT", "Apache-2.0 OR MIT", "apache-2.0 AND GPL-2.0+",
+      "gpl-2.0 OR mit",
+    ]),
+    Ok([
+      spdx.LicenseRequirement("mit"),
+      spdx.LicenseRequirement("Apache-2.0"),
+      spdx.LicenseRequirement("GPL-2.0"),
+    ]),
+  )
+}
+
+pub fn required_identifiers_dedupes_exceptions_without_merging_roles_test() {
+  should.equal(
+    spdx.required_identifiers([
+      "MIT WITH llvm-exception",
+      "apache-2.0 WITH LLVM-exception",
+      "LLVM-exception",
+    ]),
+    Ok([
+      spdx.LicenseRequirement("MIT"),
+      spdx.ExceptionRequirement("llvm-exception"),
+      spdx.LicenseRequirement("apache-2.0"),
+      spdx.LicenseRequirement("LLVM-exception"),
+    ]),
+  )
+}
+
+pub fn required_identifiers_preserves_custom_reference_case_test() {
+  should.equal(
+    spdx.required_identifiers([
+      "MIT WITH LicenseRef-Custom",
+      "MIT WITH LicenseRef-custom",
+      "MIT WITH LicenseRef-Custom",
+      "MIT WITH DocumentRef-Project",
+      "MIT WITH DocumentRef-project",
+      "MIT WITH DocumentRef-Project",
+    ]),
+    Ok([
+      spdx.LicenseRequirement("MIT"),
+      spdx.ExceptionRequirement("LicenseRef-Custom"),
+      spdx.ExceptionRequirement("LicenseRef-custom"),
+      spdx.ExceptionRequirement("DocumentRef-Project"),
+      spdx.ExceptionRequirement("DocumentRef-project"),
+    ]),
   )
 }
 
