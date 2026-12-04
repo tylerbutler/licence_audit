@@ -2,6 +2,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import licence_audit/cli
+import licence_audit/error
 import licence_audit/internal/vendor/glint
 import licence_audit/internal/vendor/glint/help.{type Tree}
 import licence_audit/internal/vendor/glint_markdown
@@ -15,13 +16,20 @@ const start_marker = "<!-- cli-reference -->"
 const stop_marker = "<!-- cli-referencestop -->"
 
 @external(erlang, "args_ffi", "arguments")
-fn arguments() -> List(String)
+fn arguments() -> Result(List(String), error.Error)
 
 pub fn main() -> Nil {
-  glint.new()
-  |> glint.with_name("licence_audit gen-docs")
-  |> glint.add(at: [], do: command())
-  |> glint.run(for: arguments())
+  case arguments() {
+    Ok(args) ->
+      glint.new()
+      |> glint.with_name("licence_audit gen-docs")
+      |> glint.add(at: [], do: command())
+      |> glint.run(for: args)
+    Error(argument_error) -> {
+      exit.stderr("gen_docs: " <> error.message(argument_error) <> "\n")
+      exit.exit_with(error.exit_code(argument_error))
+    }
+  }
 }
 
 fn command() -> glint.Command(Nil) {

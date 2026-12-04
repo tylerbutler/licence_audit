@@ -87,6 +87,11 @@ test-ffi:
 test: test-ffi
     {{toolchain}} gleam test
 
+# Check both argv entry points in fresh, bounded local process groups.
+[unix]
+test-args-startup: test-ffi
+    {{toolchain}} {{python}} -B test/args_startup_test.py
+
 # Check picker reader exit before terminal restoration and policy writing.
 [unix]
 test-picker-lifecycle: test-ffi
