@@ -1084,7 +1084,10 @@ pub fn render_embeds_vulnerabilities_with_ratings_and_affects_test() {
   // The raw CVSS vector and mapped method are preserved in ratings.
   assert string.contains(out, "\"method\":\"CVSSv31\"")
   assert string.contains(out, "\"vector\":\"CVSS:3.1/AV:N")
-  assert string.contains(out, "\"severity\":\"high\"")
+  should.equal(rendered_ratings(vuln, ["pkg:hex/birch@0.2.1"]), [
+    #("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "critical", "CVSSv31", ""),
+    #("", "high", "", "OSV advisory severity differs from CVSS vectors"),
+  ])
   // affects references the component bom-ref (purl).
   assert string.contains(out, "\"affects\":[{\"ref\":\"pkg:hex/birch@0.2.1\"}]")
   assert string.contains(
@@ -1118,6 +1121,133 @@ pub fn render_embeds_vulnerability_without_cvss_vector_test() {
   assert string.contains(out, "\"id\":\"CVE-2024-0002\"")
   assert string.contains(out, "\"severity\":\"medium\"")
   assert !string.contains(out, "\"method\":")
+  should.equal(rendered_ratings(vuln, ["pkg:hex/birch@0.2.1"]), [
+    #("", "medium", "", ""),
+  ])
+}
+
+fn rendered_ratings(
+  vuln: osv.Vulnerability,
+  purls: List(String),
+) -> List(#(String, String, String, String)) {
+  let output =
+    render(
+      sbom.SbomInput(..minimal_input(), vulnerabilities: [
+        sbom.EmbeddedVulnerability(vuln, ["pkg:hex/birch@0.2.1"], purls),
+      ]),
+    )
+  let assert Ok([ratings]) =
+    json.parse(
+      output,
+      decode.at(
+        ["vulnerabilities"],
+        decode.list(decode.at(
+          ["ratings"],
+          decode.list({
+            use source <- decode.field(
+              "source",
+              decode.at(["name"], decode.string),
+            )
+            use vector <- decode.optional_field("vector", "", decode.string)
+            use severity <- decode.field("severity", decode.string)
+            use method <- decode.optional_field("method", "", decode.string)
+            use justification <- decode.optional_field(
+              "justification",
+              "",
+              decode.string,
+            )
+            should.equal(source, "OSV")
+            decode.success(#(vector, severity, method, justification))
+          }),
+        )),
+      ),
+    )
+  ratings
+}
+
+pub fn render_rates_each_selected_package_vector_without_changing_highest_severity_test() -> Nil {
+  let low = "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:N/A:N"
+  let critical = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+  use vectors <- list.each([[low, critical], [critical, low]])
+  let scores =
+    json.array(vectors, fn(vector) {
+      json.object([
+        #("type", json.string("CVSS_V3")),
+        #("score", json.string(vector)),
+      ])
+    })
+  let assert Ok(vuln) =
+    osv.decode_vuln_body(
+      json.to_string(
+        json.object([
+          #(
+            "affected",
+            json.preprocessed_array([
+              json.object([
+                #(
+                  "package",
+                  json.object([
+                    #("purl", json.string("pkg:hex/birch")),
+                  ]),
+                ),
+                #("versions", json.array(["0.2.1"], json.string)),
+                #("severity", scores),
+              ]),
+            ]),
+          ),
+        ]),
+      ),
+      "OSV-multiple-vectors",
+    )
+  let scoped = osv.for_package(vuln, "pkg:hex/birch@0.2.1")
+  should.equal(scoped.severity, osv.Critical)
+  let expected =
+    list.map(vectors, fn(vector) {
+      #(
+        vector,
+        case vector == low {
+          True -> "low"
+          False -> "critical"
+        },
+        "CVSSv31",
+        "",
+      )
+    })
+  should.equal(rendered_ratings(vuln, ["pkg:hex/birch@0.2.1"]), expected)
+  should.equal(rendered_ratings(scoped, []), expected)
+}
+
+pub fn render_keeps_advisory_override_separate_from_zero_and_unknown_vectors_test() -> Nil {
+  let zero = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"
+  let assert Ok(vuln) =
+    osv.decode_vuln_body(
+      json.to_string(
+        json.object([
+          #(
+            "database_specific",
+            json.object([
+              #("severity", json.string("HIGH")),
+            ]),
+          ),
+          #(
+            "severity",
+            json.array([zero, "invalid"], fn(vector) {
+              json.object([
+                #("type", json.string("CVSS_V3")),
+                #("score", json.string(vector)),
+              ])
+            }),
+          ),
+        ]),
+      ),
+      "OSV-override",
+    )
+  should.equal(vuln.severity, osv.High)
+  should.equal(rendered_ratings(vuln, ["pkg:hex/birch@0.2.1"]), [
+    #(zero, "none", "CVSSv31", ""),
+    #("invalid", "unknown", "CVSSv3", ""),
+    #("", "high", "", "OSV advisory severity differs from CVSS vectors"),
+  ])
 }
 
 pub fn render_none_rating_without_vector_test() -> Nil {

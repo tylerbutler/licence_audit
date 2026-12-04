@@ -691,7 +691,8 @@ fn score_decoder() -> decode.Decoder(Score) {
   decode.success(Score(kind:, vector:))
 }
 
-fn severity_from_score(score: Score) -> Severity {
+/// Calculate one OSV score's severity using its vector and score type.
+pub fn severity_from_score(score: Score) -> Severity {
   let severity = severity_from_cvss_vector(score.vector)
   case severity {
     UnknownSeverity -> severity_from_cvss_kind(score.kind, score.vector)
@@ -709,7 +710,8 @@ fn severity_from_cvss_kind(kind: String, vector: String) -> Severity {
   }
 }
 
-fn highest_severity_from_vectors(severities: List(Severity)) -> Severity {
+/// Select the highest known severity, or unknown when none is known.
+pub fn highest_severity_from_vectors(severities: List(Severity)) -> Severity {
   list.fold(severities, UnknownSeverity, fn(acc, current) {
     case severity_rank(current) > severity_rank(acc) {
       True -> current

@@ -460,6 +460,62 @@ pub fn sbom_ratings_use_only_queried_package_versions_test() -> Nil {
   should.equal(ratings, expected)
 }
 
+pub fn multiple_vectors_keep_gate_highest_and_sbom_ratings_independent_test() -> Nil {
+  let root = prepare_project("multiple-vectors", hex_package("first", "1.0.0"))
+  let selected_clients =
+    licence_audit.Clients(
+      ..clients(),
+      osv_batch_fetcher: shared_batch,
+      osv_detail_fetcher: fn(id) {
+        osv.decode_vuln_body(
+          json.to_string(
+            json.object([
+              #(
+                "affected",
+                json.preprocessed_array([
+                  affected("first", "1.0.0", low_vector),
+                  affected("first", "1.0.0", critical_vector),
+                ]),
+              ),
+            ]),
+          ),
+          id,
+        )
+      },
+    )
+  use command <- list.each([
+    ["check", "--checks=vulns", "--vuln-severity=critical"],
+    ["check", "--checks=all", "--vuln-severity=critical"],
+    ["sbom", "--vulns"],
+  ])
+  let result = run(root, command, selected_clients)
+  case command {
+    ["sbom", ..] -> {
+      should.equal(result.exit_code, 0)
+      let assert Ok([ratings]) =
+        json.parse(
+          result.output,
+          decode.at(
+            ["vulnerabilities"],
+            decode.list(decode.at(
+              ["ratings"],
+              decode.list({
+                use vector <- decode.field("vector", decode.string)
+                use severity <- decode.field("severity", decode.string)
+                decode.success(#(vector, severity))
+              }),
+            )),
+          ),
+        )
+      should.equal(ratings, [
+        #(low_vector, "low"),
+        #(critical_vector, "critical"),
+      ])
+    }
+    _ -> should.equal(result.exit_code, 1)
+  }
+}
+
 pub fn invalid_licence_diagnostics_keep_field_and_exact_value_test() -> Nil {
   use field <- list.each(["allow", "deny"])
   let value = "  MIT/Apache-2.0  "
