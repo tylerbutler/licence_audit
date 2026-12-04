@@ -58,6 +58,7 @@ pub type Error {
   InvalidToml(String)
   MissingPackages
   InvalidPackageField(package: String, field: String, expected: String)
+  MissingDependency(package: String, dependency: String)
   FileReadError(String)
   InvalidProductionConfiguration(path: String)
   ProductionConfigurationReadFailed(path: String, reason: simplifile.FileError)
@@ -126,9 +127,40 @@ pub fn load_sbom(path: String) -> Result(SbomManifest, Error) {
 
 /// Load vulnerability identities without requiring archive checksums. Missing
 /// source fields affect only that entry, not valid provenance elsewhere.
+/// Reject missing dependency targets before callers select a scope.
 pub fn load_vulns(path: String) -> Result(SbomManifest, Error) {
   use contents <- result.try(read_manifest(path))
-  parse_entries(contents, decode_vuln_entry)
+  use locked <- result.try(parse_entries(contents, decode_vuln_entry))
+  use _ <- result.try(validate_graph(
+    list.map(locked.entries, fn(entry) {
+      GraphNode(entry.name, entry.requirements)
+    }),
+    locked.root_requirements,
+  ))
+  Ok(locked)
+}
+
+/// Require every root and package dependency target in the full locked graph.
+pub fn validate_graph(
+  graph: List(GraphNode),
+  direct_names: List(String),
+) -> Result(Nil, Error) {
+  let names = dict.from_list(list.map(graph, fn(node) { #(node.name, Nil) }))
+  use _ <- result.try(validate_requirements("root", direct_names, names))
+  list.try_each(graph, fn(node) {
+    validate_requirements(node.name, node.requirements, names)
+  })
+}
+
+fn validate_requirements(
+  package: String,
+  requirements: List(String),
+  names: Dict(String, Nil),
+) -> Result(Nil, Error) {
+  list.try_each(requirements, fn(name) {
+    dict.get(names, name)
+    |> result.replace_error(MissingDependency(package, name))
+  })
 }
 
 /// Resolve directory inputs before deriving the project root or configuration.
@@ -355,7 +387,9 @@ pub fn parse(input: String) -> Result(LockedPackages, Error) {
             decode_audit_package,
           ))
           let direct_names = decode_direct_names(document)
-          Ok(build_locked(raw_packages, direct_names))
+          let locked = build_locked(raw_packages, direct_names)
+          use _ <- result.try(validate_graph(locked.graph, direct_names))
+          Ok(locked)
         }
       }
     }

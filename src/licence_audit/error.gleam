@@ -136,6 +136,14 @@ pub fn from_manifest_error(error: manifest.Error) -> Error {
   case error {
     manifest.InvalidToml(message) -> Decode(message)
     manifest.MissingPackages -> Decode("Manifest is missing packages")
+    manifest.MissingDependency(package, dependency) ->
+      Input(
+        "Invalid manifest package `"
+        <> package
+        <> "`: dependency "
+        <> dependency
+        <> " is not locked",
+      )
     manifest.InvalidPackageField(package, field, expected) ->
       Decode(
         "Invalid manifest package "

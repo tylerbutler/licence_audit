@@ -123,33 +123,13 @@ fn local_error(package: String, reason: String) -> error.Error {
 pub fn validate_graph(
   locked: manifest.SbomManifest,
 ) -> Result(Nil, error.Error) {
-  let names =
-    dict.from_list(list.map(locked.entries, fn(entry) { #(entry.name, Nil) }))
-  use _ <- result.try(validate_requirements(
-    "root",
+  manifest.validate_graph(
+    list.map(locked.entries, fn(entry) {
+      manifest.GraphNode(entry.name, entry.requirements)
+    }),
     locked.root_requirements,
-    names,
-  ))
-  list.try_each(locked.entries, fn(entry) {
-    validate_requirements(entry.name, entry.requirements, names)
-  })
-}
-
-fn validate_requirements(
-  package: String,
-  requirements: List(String),
-  names: Dict(String, Nil),
-) -> Result(Nil, error.Error) {
-  list.try_each(requirements, fn(name) {
-    dict.get(names, name)
-    |> result.replace_error(error.Input(
-      "Invalid SBOM package `"
-      <> package
-      <> "`: dependency "
-      <> name
-      <> " is not locked",
-    ))
-  })
+  )
+  |> result.map_error(error.from_manifest_error)
 }
 
 fn local_directory(
