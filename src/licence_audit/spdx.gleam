@@ -24,6 +24,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/result
+import gleam/set
 import gleam/string
 import licence_audit/spdx_expression
 
@@ -47,13 +48,27 @@ pub type IndexKind {
 
 /// Reduce a list of declared licence strings (each a bare identifier or an
 /// expression) to the deduplicated set of SPDX identifiers whose canonical text
-/// is required. Returns `Error(Nil)` for invalid syntax or a
+/// is required, preserving the first spelling and order. Standard identifiers
+/// match case-insensitively; licences and exceptions remain distinct.
+/// Returns `Error(Nil)` for invalid syntax or a
 /// `LicenseRef-`/`DocumentRef-` custom licence with no canonical text.
 pub fn required_identifiers(
   declared: List(String),
 ) -> Result(List(Requirement), Nil) {
   use nested <- result.try(list.try_map(declared, identifiers_of))
-  Ok(list.unique(list.flatten(nested)))
+  let #(_, requirements) =
+    list.fold(list.flatten(nested), #(set.new(), []), fn(acc, requirement) {
+      let #(seen, requirements) = acc
+      let key = #(
+        index_kind(requirement),
+        spdx_expression.matching_tokens(requirement_id(requirement)),
+      )
+      case set.contains(seen, key) {
+        True -> acc
+        False -> #(set.insert(seen, key), [requirement, ..requirements])
+      }
+    })
+  Ok(list.reverse(requirements))
 }
 
 /// Reduce a single declared licence string to its required identifiers.
