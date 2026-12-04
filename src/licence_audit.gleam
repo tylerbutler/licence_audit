@@ -74,7 +74,7 @@ pub fn default_clients() -> Clients {
 }
 
 @external(erlang, "args_ffi", "arguments")
-fn arguments() -> List(String)
+fn arguments() -> Result(List(String), error.Error)
 
 @external(erlang, "runtime_ffi", "start")
 fn start_runtime() -> Result(Nil, error.Error)
@@ -85,14 +85,22 @@ fn run_cli(action: fn() -> Nil) -> Result(Nil, error.Error)
 pub fn main() -> Nil {
   case
     run_cli(fn() {
-      let args = arguments()
-      case run_cli(fn() { main_action(args) }) {
-        Ok(Nil) -> Nil
-        Error(runtime_error) -> {
-          let result = raw_failure(args, runtime_error)
+      // Argument decoding fails before parsing or starting runtime applications.
+      case arguments() {
+        Error(argument_error) -> {
+          let result = diagnostic(argument_error)
           print_action_result(result)
           halt(result.result.exit_code)
         }
+        Ok(args) ->
+          case run_cli(fn() { main_action(args) }) {
+            Ok(Nil) -> Nil
+            Error(runtime_error) -> {
+              let result = raw_failure(args, runtime_error)
+              print_action_result(result)
+              halt(result.result.exit_code)
+            }
+          }
       }
     })
   {
