@@ -86,6 +86,16 @@ late_ipv6_after_fallback() ->
 shared_warning_take() ->
     isolated(fun() ->
         network_ffi:with_command(fun() ->
+            Take = warning_take_subject(),
+            Deterministic = warning_take_schedule(Take, atomic, 8,
+                <<"shared warning">>, fun() -> ok end),
+            [{some, <<"shared warning">>}] =
+                [Result || Result <- Deterministic, Result =/= none],
+            %% Prove that the schedule exposes duplicate consumption, rather
+            %% than merely running several whole operations concurrently.
+            Duplicates = lists:duplicate(8, {some, <<"shared warning">>}),
+            Duplicates = warning_take_schedule(Take, lookup_delete, 8,
+                <<"shared warning">>, fun() -> ok end),
             httpc_adaptive_ffi:fallback_to_ipv4(<<"shared warning">>),
             with_workers(lists:duplicate(8, fun httpc_adaptive_ffi:take_warning/0),
                 fun(Tag, Workers) ->
@@ -103,6 +113,18 @@ shared_warning_take() ->
 warning_producer_take() ->
     isolated(fun() ->
         network_ffi:with_command(fun() ->
+            Take = warning_take_subject(),
+            Publish = fun() ->
+                httpc_adaptive_ffi:fallback_to_ipv4(<<"second">>)
+            end,
+            [{some, <<"first">>}] =
+                warning_take_schedule(Take, atomic, 1, <<"first">>, Publish),
+            {some, <<"second">>} = httpc_adaptive_ffi:take_warning(),
+            %% The same production body with only its ETS take replaced by
+            %% lookup/delete must lose the intervening publication.
+            [{some, <<"first">>}] =
+                warning_take_schedule(Take, lookup_delete, 1, <<"first">>, Publish),
+            none = httpc_adaptive_ffi:take_warning(),
             httpc_adaptive_ffi:fallback_to_ipv4(<<"first">>),
             with_workers([
                 fun() -> httpc_adaptive_ffi:fallback_to_ipv4(<<"second">>) end,
@@ -122,6 +144,80 @@ warning_producer_take() ->
             end)
         end)
     end).
+
+%% Interpret the actual source function, not a second implementation of take.
+%% erl_eval's synchronous external-call handler supplies a test-only boundary
+%% after an ETS read/removal has returned and before the next expression runs.
+%% A source mutation to lookup followed by delete therefore stops *between*
+%% those operations. Atomic take stops after removal, without waiting for a
+%% lookup that will never occur. The compiled public path is also checked above.
+%% No production hooks, scheduler assumptions, tracing or code reloads are used.
+warning_take_subject() ->
+    {ok, Forms} = epp:parse_file("src/licence_audit/network_ffi.erl", [], []),
+    [{function, Line, state_take, 2, Clauses}] =
+        [Form || Form = {function, _, state_take, 2, _} <- Forms],
+    fun(Mode) ->
+        External = fun
+            ({ets, take}, [State, Key]) when Mode =:= lookup_delete ->
+                Found = ets:lookup(State, Key),
+                warning_take_checkpoint(),
+                ets:delete(State, Key),
+                Found;
+            ({ets, Operation}, Arguments)
+                    when Operation =:= take; Operation =:= lookup ->
+                Found = apply(ets, Operation, Arguments),
+                warning_take_checkpoint(),
+                Found;
+            ({Module, Function}, Arguments) ->
+                apply(Module, Function, Arguments)
+        end,
+        Local = fun(Function, Arguments) ->
+            apply(network_ffi, Function, Arguments)
+        end,
+        {value, Subject, _} = erl_eval:expr(
+            {'fun', Line, {clauses, Clauses}}, erl_eval:new_bindings(),
+            {value, Local}, {value, External}),
+        case Subject(warning, undefined) of
+            undefined -> none;
+            Warning -> {some, Warning}
+        end
+    end.
+
+warning_take_schedule(Take, Mode, Count, Warning, During) ->
+    httpc_adaptive_ffi:fallback_to_ipv4(Warning),
+    Owner = self(),
+    Barrier = make_ref(),
+    try
+        with_workers(lists:duplicate(Count, fun() ->
+            erlang:put({?MODULE, warning_barrier}, {Owner, Barrier}),
+            Take(Mode)
+        end), fun(Tag, Workers) ->
+            release_workers(Tag, Workers),
+            lists:foreach(fun({Pid, Monitor}) ->
+                receive
+                    {Barrier, Pid, checkpoint} -> ok;
+                    {'DOWN', Monitor, process, Pid, Reason} ->
+                        error({warning_checkpoint_worker_failed, Reason})
+                after 1000 -> error(warning_checkpoint_timeout)
+                end
+            end, Workers),
+            During(),
+            lists:foreach(fun({Pid, _}) ->
+                Pid ! {Barrier, continue}
+            end, Workers),
+            worker_results(Tag, Workers)
+        end)
+    after
+        %% with_workers has joined every sender before this final drain.
+        flush_state_messages(Barrier)
+    end.
+
+warning_take_checkpoint() ->
+    {Owner, Barrier} = erlang:get({?MODULE, warning_barrier}),
+    Owner ! {Barrier, self(), checkpoint},
+    receive {Barrier, continue} -> ok
+    after 1000 -> error(warning_checkpoint_release_timeout)
+    end.
 
 command_state_isolation() ->
     isolated(fun() ->
