@@ -1,3 +1,4 @@
+import gleam/list
 import gleam/string
 import gleeunit/should
 import licence_audit/color
@@ -127,6 +128,53 @@ pub fn format_standard_record_keeps_category_and_level_test() {
   should.equal(string.contains(line, "report"), True)
   should.equal(line, "INFO  | report | Audit complete")
   should.equal(string.starts_with(line, "INFO"), True)
+}
+
+pub fn metadata_values_are_unambiguous_in_both_record_formats_test() {
+  list.each(
+    [
+      #("token", "token"),
+      #("3", "3"),
+      #("café", "café"),
+      #("", "\"\""),
+      #("two words", "\"two words\""),
+      #("a=b", "\"a=b\""),
+      #("say \"hello\"", "\"say \\\"hello\\\"\""),
+      #("\"", "\"\\\"\""),
+      #("\\", "\"\\\\\""),
+      #("C:\\cache\\", "\"C:\\\\cache\\\\\""),
+      #("a\\\" b=c", "\"a\\\\\\\" b=c\""),
+      #("literal\\n", "\"literal\\\\n\""),
+      #("line\nbreak", "\"line\\nbreak\""),
+      #("line\r\nbreak", "\"line\\r\\nbreak\""),
+      #("tab\tvalue", "\"tab\\tvalue\""),
+      #("\u{b}\u{c}", "\"\\u000B\\f\""),
+      #("\u{85}\u{2028}\u{2029}", "\"\\u0085\\u2028\\u2029\""),
+    ],
+    fn(pair) {
+      let entry =
+        progress.LogEntry(
+          level: progress.InfoLevel,
+          logger_name: "check",
+          message: "Checking",
+          metadata: [
+            #("value", pair.0),
+            #("_hidden", "not shown"),
+            #("next", "ok"),
+          ],
+        )
+      let metadata = "value=" <> pair.1 <> " next=ok"
+
+      should.equal(
+        progress.format_tty_record(entry, False),
+        "Checking " <> metadata,
+      )
+      should.equal(
+        progress.format_standard_record(entry, False),
+        "INFO  | check | Checking | " <> metadata,
+      )
+    },
+  )
 }
 
 pub fn capturing_reporter_records_standard_log_events_test() {

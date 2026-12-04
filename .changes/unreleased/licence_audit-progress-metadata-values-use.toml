@@ -1,0 +1,6 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Progress metadata values use unambiguous quoting.
+
+Plain metadata tokens stay unquoted. Empty values and values with spaces, equals signs, quotes, backslashes, or control whitespace are quoted and escaped so each log record stays on one line."""
