@@ -1,6 +1,7 @@
 import gleam/bool
 import gleam/int
 import gleam/io
+import gleam/json
 import gleam/list
 import gleam/string
 import licence_audit/color
@@ -232,11 +233,22 @@ fn format_metadata_visible(
 }
 
 fn escape_metadata_value(value: String) -> String {
-  use <- bool.guard(
-    when: string.contains(value, " ") || string.contains(value, "="),
-    return: value,
-  )
-  "\"" <> value <> "\""
+  let needs_quotes =
+    value == ""
+    || list.any(
+      [
+        " ", "=", "\"", "\\", "\t", "\n", "\r", "\u{b}", "\u{c}", "\u{85}",
+        "\u{2028}", "\u{2029}",
+      ],
+      string.contains(value, _),
+    )
+  use <- bool.guard(when: !needs_quotes, return: value)
+  value
+  |> json.string
+  |> json.to_string
+  |> string.replace("\u{85}", "\\u0085")
+  |> string.replace("\u{2028}", "\\u2028")
+  |> string.replace("\u{2029}", "\\u2029")
 }
 
 pub fn phase(reporter: Reporter, message: String) -> Reporter {
