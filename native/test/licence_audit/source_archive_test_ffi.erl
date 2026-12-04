@@ -1,6 +1,7 @@
 -module(source_archive_test_ffi).
 -export([with_tar_gz/2, large_binary/0, with_inflation_count/1, gunzip/1,
-    gzip/1, corrupt_crc/1, with_inflate_stats/1, incompressible_binary/0]).
+    gzip/1, corrupt_crc/1, with_inflate_stats/1, incompressible_binary/0,
+    with_non_regular_tar_gz/4]).
 
 %% Gleam core has no tar writer or OTP call-count tracing. Generate binary
 %% archive fixtures and count real inflations, not calls to an injected reader;
@@ -50,6 +51,27 @@ large_binary() ->
 
 incompressible_binary() ->
     crypto:strong_rand_bytes(32768).
+
+%% Retag an empty, short ASCII fixture member rather than creating real symlinks
+%% (which require privileges on Windows). The remaining archive is unchanged.
+with_non_regular_tar_gz(Name, Kind, Entries, Check) ->
+    with_tar_gz([{Name, <<>>} | Entries], fun(Bytes) ->
+        <<Header:512/binary, Tail/binary>> = zlib:gunzip(Bytes),
+        <<StoredName:100/binary, _/binary>> = Header,
+        Name = hd(binary:split(StoredName, <<0>>)),
+        {Type, Link} = case Kind of
+            directory -> {$5, <<0:800>>};
+            symlink -> {$2, <<"target", 0:752>>}
+        end,
+        <<Prefix:148/binary, _Checksum:8/binary, _Type, _Link:100/binary,
+            Suffix/binary>> = Header,
+        Blank = <<Prefix/binary, "        ", Type, Link/binary, Suffix/binary>>,
+        Sum = lists:sum(binary_to_list(Blank)),
+        Checksum = iolist_to_binary(io_lib:format("~6.8.0B", [Sum])),
+        Updated = <<Prefix/binary, Checksum/binary, 0, 32, Type, Link/binary,
+            Suffix/binary, Tail/binary>>,
+        Check(zlib:gzip(Updated))
+    end).
 
 with_tar_gz(Entries, Check) ->
     Path = filename:join("build/tmp/source_archive_test",

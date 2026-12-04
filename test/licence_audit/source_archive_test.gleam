@@ -183,6 +183,19 @@ pub fn with_tar_gz(
   check: fn(BitArray) -> a,
 ) -> a
 
+type NonRegularEntry {
+  Directory
+  Symlink
+}
+
+@external(erlang, "source_archive_test_ffi", "with_non_regular_tar_gz")
+fn with_non_regular_tar_gz(
+  name: String,
+  kind: NonRegularEntry,
+  entries: List(#(String, BitArray)),
+  check: fn(BitArray) -> a,
+) -> a
+
 @external(erlang, "source_archive_test_ffi", "large_binary")
 fn large_binary() -> BitArray
 
@@ -724,6 +737,148 @@ pub fn extract_root_file_tar_gz_reads_only_root_metadata_test() {
   should.equal(
     source_archive.extract_root_file_tar_gz(bits, "missing.toml"),
     Error(source_archive.MissingRootFile),
+  )
+}
+
+pub fn root_metadata_distinguishes_flat_and_wrapped_archives_test() {
+  list.each(["", "./", "././"], fn(prefix) {
+    list.each(["", "repo/"], fn(wrapper) {
+      with_tar_gz(
+        [
+          #(prefix <> wrapper <> "gleam.toml", <<"root":utf8>>),
+          #(wrapper <> "examples/gleam.toml", <<"example":utf8>>),
+          #("././" <> wrapper <> "src/main.gleam", <<"source":utf8>>),
+        ],
+        fn(bytes) {
+          list.each([bytes, gunzip(bytes)], fn(data) {
+            should.equal(
+              source_archive.extract_root_file_tar_gz(data, "gleam.toml"),
+              Ok(<<"root":utf8>>),
+            )
+          })
+        },
+      )
+    })
+  })
+}
+
+pub fn root_metadata_uses_the_full_regular_file_inventory_test() {
+  list.each(
+    [
+      [],
+      [#("README.md", <<"readme":utf8>>)],
+      [
+        #("README.md", <<"readme":utf8>>),
+        #("examples/gleam.toml", <<"not root":utf8>>),
+      ],
+      [
+        #("repo/gleam.toml", <<"not a common root":utf8>>),
+        #("other/README.md", <<"readme":utf8>>),
+      ],
+      [#("repo/examples/gleam.toml", <<"nested":utf8>>)],
+      [
+        #("gleam.toml", <<"first":utf8>>),
+        #("././gleam.toml", <<"duplicate":utf8>>),
+      ],
+      [
+        #("repo/gleam.toml", <<"first":utf8>>),
+        #("./repo/gleam.toml", <<"duplicate":utf8>>),
+      ],
+      [
+        #("gleam.toml", <<"first":utf8>>),
+        #("gleam.toml", <<"duplicate":utf8>>),
+      ],
+    ],
+    fn(entries) {
+      with_tar_gz(entries, fn(bytes) {
+        should.equal(
+          source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+          Error(source_archive.MissingRootFile),
+        )
+      })
+    },
+  )
+}
+
+pub fn root_metadata_ignores_directory_and_symlink_collisions_test() {
+  list.each([Directory, Symlink], fn(kind) {
+    list.each(["", "repo/"], fn(wrapper) {
+      // An identically named non-regular member is not a duplicate file.
+      with_non_regular_tar_gz(
+        wrapper <> "gleam.toml",
+        kind,
+        [#(wrapper <> "gleam.toml", <<"root":utf8>>)],
+        fn(bytes) {
+          should.equal(
+            source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+            Ok(<<"root":utf8>>),
+          )
+        },
+      )
+      // Non-regular entries neither supply metadata nor determine the wrapper.
+      with_non_regular_tar_gz(
+        "gleam.toml",
+        kind,
+        [#("repo/gleam.toml", <<"root":utf8>>)],
+        fn(bytes) {
+          should.equal(
+            source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+            Ok(<<"root":utf8>>),
+          )
+        },
+      )
+    })
+    with_non_regular_tar_gz("gleam.toml", kind, [], fn(bytes) {
+      should.equal(
+        source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+        Error(source_archive.MissingRootFile),
+      )
+    })
+  })
+}
+
+pub fn root_metadata_does_not_accept_absolute_or_parent_paths_test() {
+  list.each(
+    [
+      "/gleam.toml",
+      "../gleam.toml",
+      "repo/../gleam.toml",
+    ],
+    fn(path) {
+      with_tar_gz([#(path, <<"not root":utf8>>)], fn(bytes) {
+        should.equal(
+          source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+          Error(source_archive.MissingRootFile),
+        )
+      })
+    },
+  )
+  should.equal(
+    source_archive.extract_root_file_tar_gz(<<1:size(1)>>, "gleam.toml"),
+    Error(source_archive.InvalidArchive),
+  )
+}
+
+pub fn prefixed_root_metadata_preserves_exact_archive_byte_limit_test() {
+  with_tar_gz(
+    [
+      #("././repo/gleam.toml", <<"root":utf8>>),
+      #("repo/assets/unused.bin", <<"unselected":utf8>>),
+    ],
+    fn(bytes) {
+      let plain = gunzip(bytes)
+      let size = bit_array.byte_size(plain)
+      list.each([bytes, plain], fn(data) {
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", size),
+          Ok(<<"root":utf8>>),
+        )
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", size - 1),
+          Error(source_archive.InvalidArchive),
+        )
+      })
+    },
   )
 }
 

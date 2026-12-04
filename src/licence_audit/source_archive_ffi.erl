@@ -133,45 +133,54 @@ extract_root_file_tar_gz(_Data, _Filename, _Limit) ->
     {error, invalid_archive}.
 
 extract_root_file(Data, Filename) ->
-    try erl_tar:table({binary, Data}, []) of
+    try table(Data, []) of
         {ok, Paths} ->
             case root_file(Paths, Filename) of
                 {ok, Path} ->
-                    case erl_tar:extract(
-                        {binary, Data},
-                        [memory, {files, [Path]}]
-                    ) of
+                    case extract(Data, [{files, [unicode:characters_to_list(Path)]}]) of
                         {ok, [{_Path, Contents}]} -> {ok, Contents};
                         _ -> {error, invalid_archive}
                     end;
                 error ->
                     {error, missing_root_file}
             end;
-        {error, _Reason} ->
-            {error, invalid_archive}
+        Error -> Error
     catch
         _:_ -> {error, invalid_archive}
     end.
 
 root_file(Paths, Filename) ->
+    %% Keep the original member name for extraction. Only leading dot prefixes
+    %% are removed; absolute paths, empty components and traversal are not roots.
+    Entries = [
+        {Path, binary:split(strip_dot_prefix(Path), <<"/">>, [global])}
+     || Path <- Paths
+    ],
+    Target = case Entries of
+        [{_, [Root, _ | _]} | _] when Root =/= <<>>, Root =/= <<".">>, Root =/= <<"..">> ->
+            case lists:all(fun
+                ({_, [First, _ | _]}) -> First =:= Root;
+                (_) -> false
+            end, Entries) of
+                true -> [Root, Filename];
+                false -> [Filename]
+            end;
+        _ -> [Filename]
+    end,
     Matches = [
         Path
-     || Path <- Paths,
-        is_root_file(Path, Filename)
+     || {Path, Parts} <- Entries,
+        Parts =:= Target
     ],
     case Matches of
         [Path] -> {ok, Path};
         _ -> error
     end.
 
-is_root_file(Path, Filename) ->
-    BinaryPath = unicode:characters_to_binary(Path),
-    Parts = binary:split(BinaryPath, <<"/">>, [global, trim_all]),
-    case Parts of
-        [Filename] -> true;
-        [_Root, Filename] -> true;
-        _ -> false
-    end.
+strip_dot_prefix(<<"./", Rest/binary>>) ->
+    strip_dot_prefix(Rest);
+strip_dot_prefix(Path) ->
+    Path.
 
 extract(Data, Options) ->
     try erl_tar:extract({binary, Data}, [memory | Options]) of
