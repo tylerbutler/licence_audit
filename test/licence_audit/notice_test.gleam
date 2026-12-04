@@ -596,6 +596,66 @@ pub fn blank_root_notice_does_not_hide_nested_licence_test() {
   })
 }
 
+pub fn root_notice_does_not_hide_nested_archive_licence_test() {
+  let files = [
+    file("NOTICE", "attribution"),
+    file("README.md", "readme"),
+    file("legal/LICENSE", "usable licence"),
+  ]
+  let expected = [
+    notice.NoticeFile("NOTICE", "attribution"),
+    notice.NoticeFile("legal/LICENSE", "usable licence"),
+  ]
+  should.equal(notice.licence_files(files), Ok(expected))
+  list.each(
+    [#(None, "repo/"), #(Some("packages/dep"), "repo/packages/dep/")],
+    fn(location) {
+      source_archive_test.with_tar_gz(
+        list.map(files, fn(file) { #(location.1 <> file.path, file.contents) }),
+        fn(bytes) {
+          should.equal(
+            notice.read_source_notices(
+              package(
+                "dep",
+                notice.GitPackage(
+                  repository.Repository(repository.GitHub, "owner", "dep"),
+                  "https://github.com/owner/dep",
+                  "commit",
+                  location.0,
+                ),
+              ),
+              notice.Clients(
+                ..notice.default_clients(),
+                fetch_git_archive: fn(_, _) { Ok(bytes) },
+              ),
+            ),
+            Ok(expected),
+          )
+        },
+      )
+    },
+  )
+}
+
+pub fn root_notice_does_not_hide_nested_path_licence_test() {
+  let root = fresh_dir("root_notice_nested")
+  let assert Ok(_) = simplifile.create_directory(root <> "/legal")
+  let assert Ok(_) = simplifile.write("attribution", to: root <> "/NOTICE")
+  let assert Ok(_) =
+    simplifile.write("usable licence", to: root <> "/legal/LICENSE")
+  should.equal(
+    notice.read_source_notices(
+      package("dep", notice.PathPackage(root)),
+      notice.default_clients(),
+    ),
+    Ok([
+      notice.NoticeFile("NOTICE", "attribution"),
+      notice.NoticeFile("legal/LICENSE", "usable licence"),
+    ]),
+  )
+  let assert Ok(_) = simplifile.delete(root)
+}
+
 pub fn dual_licence_root_files_beat_nested_vendored_licence_test() {
   let files = [
     file("./LICENSE-MIT", "mit"),
