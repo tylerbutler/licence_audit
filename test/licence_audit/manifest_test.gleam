@@ -49,6 +49,41 @@ pub fn parse_errors_when_packages_is_missing_test() {
   should.equal(error, manifest.MissingPackages)
 }
 
+pub fn audit_and_vulnerability_loaders_reject_missing_graph_targets_test() {
+  let root = "build/manifest-missing-target-test"
+  let file = root <> "/manifest.toml"
+  let assert Ok(_) = simplifile.create_directory_all(root)
+  list.each(
+    [
+      #(
+        "packages = []\n[requirements]\nmissing_root = \"1.0.0\"\n",
+        manifest.MissingDependency("root", "missing_root"),
+      ),
+      #(
+        "packages = [{name = \"context\", version = \"1.0.0\", source = \"path\", requirements = [\"missing_leaf\"]}]\n[requirements]\ncontext = \"1.0.0\"\n",
+        manifest.MissingDependency("context", "missing_leaf"),
+      ),
+    ],
+    fn(example) {
+      let assert Ok(_) = simplifile.write(file, example.0)
+      should.equal(manifest.parse(example.0), Error(example.1))
+      should.equal(manifest.load_vulns(file), Error(example.1))
+    },
+  )
+  let assert Ok(_) = simplifile.delete(file)
+  let assert Ok(_) = simplifile.delete(root)
+}
+
+pub fn all_loaders_accept_genuinely_empty_graphs_test() {
+  let root = "build/manifest-empty-graph-test"
+  let file = root <> "/manifest.toml"
+  let assert Ok(_) = simplifile.create_directory_all(root)
+  let assert Ok(_) = simplifile.write(file, "packages = []\n[requirements]\n")
+  list.each(load_results(file), should.equal(_, Ok(Nil)))
+  let assert Ok(_) = simplifile.delete(file)
+  let assert Ok(_) = simplifile.delete(root)
+}
+
 pub fn parse_errors_on_malformed_toml_test() {
   let assert Error(error) = manifest.parse("packages = [")
 

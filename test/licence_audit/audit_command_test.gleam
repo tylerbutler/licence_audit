@@ -4,6 +4,7 @@ import gleam/string
 import gleeunit/should
 import licence_audit/audit_command
 import licence_audit/cli
+import licence_audit/error
 import licence_audit/internal/vendor/glint
 import licence_audit/network
 import licence_audit/notice
@@ -79,6 +80,38 @@ pub fn empty_production_selection_does_not_fetch_metadata_or_advisories_test() -
     Ok(vulnerability_command.GateNotEvaluated),
   )
   should.equal(outcome.vulnerabilities.scan_started, False)
+}
+
+pub fn missing_targets_fail_before_scope_filtering_or_network_test() -> Nil {
+  let archives = archives()
+  use checks <- list.each(["licences", "all"])
+  let options =
+    options(
+      "missing-target-" <> checks,
+      ["--checks=" <> checks, "--scope=prod"],
+      False,
+      archives,
+    )
+  let assert Some(root) = options.manifest_path
+  let assert Ok(_) =
+    simplifile.write(
+      root <> "/manifest.toml",
+      "packages = [{name = \"bad\", version = \"1.0.0\", source = \"git\", requirements = [\"missing_leaf\"]}]\n[requirements]\nbad = \"1.0.0\"\n",
+    )
+  let #(result, _) =
+    audit_command.run(
+      options,
+      source_archive_test.metadata_clients(fn(_) {
+        panic as "Invalid graph must not fetch licence metadata"
+      }),
+      fn(_) { panic as "Invalid graph must not query OSV" },
+      fn(_) { panic as "Invalid graph must not fetch advisory details" },
+      progress.disabled(),
+    )
+  let assert Error(failure) = result
+  should.equal(error.exit_code(failure), 2)
+  assert string.contains(error.message(failure), "bad")
+  assert string.contains(error.message(failure), "missing_leaf")
 }
 
 pub fn failing_tree_selection_does_not_remove_clean_packages_from_domain_counts_test() -> Nil {

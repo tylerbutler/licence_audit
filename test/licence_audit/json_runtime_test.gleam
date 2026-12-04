@@ -172,6 +172,68 @@ pub fn licence_only_and_combined_complete_results_use_selected_checks_test() -> 
   }
 }
 
+pub fn all_checks_reject_incomplete_graphs_without_clean_json_results_test() -> Nil {
+  let root = project("missing-targets", [], "allow = [\"MIT\"]\n")
+  let clients =
+    licence_audit.Clients(
+      ..clients(),
+      notice_clients: source_archive_test.metadata_clients(fn(_) {
+        panic as "Invalid graph must not fetch licence metadata"
+      }),
+      osv_batch_fetcher: fn(_) { panic as "Invalid graph must not query OSV" },
+      osv_detail_fetcher: fn(_) {
+        panic as "Invalid graph must not fetch advisory details"
+      },
+    )
+  use example <- list.each([
+    #(
+      "packages = []\n[requirements]\nmissing_root = \"1.0.0\"\n",
+      "missing_root",
+    ),
+    #(
+      "packages = [{name = \"dev_context\", version = \"1.0.0\", source = \"path\", requirements = [\"missing_leaf\"]}]\n[requirements]\ndev_context = \"1.0.0\"\n",
+      "missing_leaf",
+    ),
+  ])
+  let assert Ok(_) = simplifile.write(root <> "/manifest.toml", example.0)
+  use checks <- list.each(["licences", "vulns", "all"])
+  use format <- list.each(["text", "json"])
+  let result =
+    run(
+      root,
+      ["check", "--checks=" <> checks, "--scope=prod", "--format=" <> format],
+      clients,
+    )
+  should.equal(result.exit_code, 2)
+  assert string.contains(result.output, example.1)
+  case format {
+    "json" -> {
+      let document = machine(result)
+      should.equal(document.complete, False)
+      assert document.verdict != "passed"
+      should.equal(document.checks, [])
+      should.equal(document.licences, None)
+      should.equal(document.vulnerabilities, None)
+      should.equal(document.errors, ["input"])
+    }
+    _ -> {
+      assert !string.contains(result.output, "passed")
+    }
+  }
+}
+
+pub fn all_checks_keep_genuinely_empty_graphs_valid_test() -> Nil {
+  let root = project("empty-graph", [], "allow = [\"MIT\"]\n")
+  use checks <- list.each(["licences", "vulns", "all"])
+  let result =
+    run(root, ["check", "--checks=" <> checks, "--format=json"], clients())
+  should.equal(result.exit_code, 0)
+  let document = machine(result)
+  should.equal(document.complete, True)
+  should.equal(document.verdict, "passed")
+  should.equal(document.errors, [])
+}
+
 pub fn vulnerability_only_json_does_not_fetch_or_enforce_licences_test() -> Nil {
   let root = project("vuln-only", ["example"], "")
   let clients =
