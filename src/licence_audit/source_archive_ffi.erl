@@ -55,7 +55,7 @@ prepare_tar(<<16#1f, 16#8b, _/binary>> = Data, Limit)
         case inflate_input(Zlib, Data, Limit, 0, []) of
             {ok, Chunks} ->
                 ok = zlib:inflateEnd(Zlib),
-                {ok, iolist_to_binary(lists:reverse(Chunks))};
+                checked_plain_tar(iolist_to_binary(lists:reverse(Chunks)), Limit);
             Error -> Error
         end
     catch
@@ -69,9 +69,95 @@ prepare_tar(_Data, _Limit) ->
     {error, invalid_archive}.
 
 checked_plain_tar(Data, Limit) when byte_size(Data) =< Limit ->
-    {ok, Data};
+    case preflight_tar(Data) of
+        ok -> {ok, Data};
+        Error -> Error
+    end;
 checked_plain_tar(_Data, _Limit) ->
     {error, invalid_archive}.
+
+%% OTP table/2 also reads sparse holes while skipping members, before returning
+%% an inventory. A physical-byte limit cannot bound those logical allocations.
+%% Reject sparse encodings before *any* OTP tar call, including unselected files.
+%% This is only a structural walk: OTP still validates checksums, names and EOF.
+%% Short input remains preparation-compatible (OTP rejects it when read).
+preflight_tar(Data) when byte_size(Data) < 512 ->
+    ok;
+preflight_tar(<<0:4096, _/binary>>) ->
+    ok;
+preflight_tar(<<Header:512/binary, Rest/binary>>) ->
+    <<_:124/binary, SizeField:12/binary, _:20/binary, Type, _/binary>> = Header,
+    case Type of
+        $S -> {error, invalid_archive};
+        _ ->
+            case tar_size(SizeField) of
+                {ok, StoredSize} ->
+                    %% OTP treats links and directories as header-only even
+                    %% when their stored size is nonzero. Pax size overrides
+                    %% change metadata, not OTP's physical reader/skip size.
+                    Size = case Type of
+                        $1 -> 0;
+                        $2 -> 0;
+                        $5 -> 0;
+                        _ -> StoredSize
+                    end,
+                    PaddedSize = ((Size + 511) div 512) * 512,
+                    case byte_size(Rest) >= PaddedSize of
+                        true ->
+                            <<Payload:Size/binary, _:(PaddedSize-Size)/binary,
+                                Tail/binary>> = Rest,
+                            case preflight_pax(Type, Payload) of
+                                ok -> preflight_tar(Tail);
+                                Error -> Error
+                            end;
+                        false -> {error, invalid_archive}
+                    end;
+                Error -> Error
+            end
+    end.
+
+%% Fixed-width sizes only; no integer or buffer proportional to a logical size.
+tar_size(<<1:1, 0:1, Size:94>>) ->
+    {ok, Size};
+tar_size(<<1:1, _/bitstring>>) ->
+    {error, invalid_archive};
+tar_size(Field) ->
+    tar_octal(Field, 0).
+
+tar_octal(<<>>, Size) ->
+    {ok, Size};
+tar_octal(<<C, Rest/binary>>, Size) when C =:= 0; C =:= 32 ->
+    tar_octal(Rest, Size);
+tar_octal(<<C, Rest/binary>>, Size) when C >= $0, C =< $7 ->
+    tar_octal(Rest, (Size bsl 3) bor (C - $0));
+tar_octal(_Field, _Size) ->
+    {error, invalid_archive}.
+
+preflight_pax(Type, Payload) when Type =:= $x; Type =:= $g ->
+    preflight_pax_records(Payload);
+preflight_pax(_Type, _Payload) ->
+    ok.
+
+%% Follow OTP's newline/key parsing rather than trusting the pax length prefix:
+%% even a false record length must not conceal a key OTP would recognize.
+%% Global pax is checked too, although current OTP ignores its attributes.
+preflight_pax_records(<<>>) ->
+    ok;
+preflight_pax_records(Payload) ->
+    case binary:split(Payload, <<"\n">>) of
+        [Record, Rest] ->
+            case binary:split(Record, <<" ">>, [trim_all]) of
+                [_Length, Attribute] ->
+                    case binary:split(Attribute, <<"=">>) of
+                        [<<"GNU.sparse.", _/binary>>, _Value] ->
+                            {error, invalid_archive};
+                        [_Key, _Value] -> preflight_pax_records(Rest);
+                        _ -> {error, invalid_archive}
+                    end;
+                _ -> {error, invalid_archive}
+            end;
+        _ -> {error, invalid_archive}
+    end.
 
 inflate_input(_Zlib, <<>>, _Limit, _Size, Chunks) ->
     {ok, Chunks};

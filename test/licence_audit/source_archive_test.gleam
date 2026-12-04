@@ -214,6 +214,22 @@ fn corrupt_crc(bytes: BitArray) -> BitArray
 @external(erlang, "source_archive_test_ffi", "incompressible_binary")
 fn incompressible_binary() -> BitArray
 
+type SparseEncoding {
+  GnuSparse
+  GnuSparseExtended
+  PaxSparse(key: String)
+  GlobalPaxSparse(key: String)
+}
+
+@external(erlang, "source_archive_test_ffi", "sparse_tar")
+fn sparse_tar(encoding: SparseEncoding) -> BitArray
+
+@external(erlang, "source_archive_test_ffi", "with_tar_read_count")
+fn with_tar_read_count(check: fn() -> a) -> #(a, Int)
+
+@external(erlang, "source_archive_test_ffi", "global_pax_tar")
+fn global_pax_tar(record: BitArray) -> BitArray
+
 @external(erlang, "source_archive_ffi", "extract_tar")
 fn extract_tar_with_limit(
   bytes: BitArray,
@@ -436,6 +452,163 @@ pub fn extraction_limits_include_unselected_members_test() {
             expected_full,
           )
         })
+      })
+    },
+  )
+}
+
+pub fn sparse_members_are_rejected_before_any_otp_tar_read_test() {
+  let keys = [
+    "GNU.sparse.size",
+    "GNU.sparse.realsize",
+    "GNU.sparse.numblocks",
+    "GNU.sparse.offset",
+    "GNU.sparse.numbytes",
+    "GNU.sparse.map",
+    "GNU.sparse.major",
+    "GNU.sparse.minor",
+    "GNU.sparse.name",
+  ]
+  let encodings =
+    list.append(
+      [GnuSparse, GnuSparseExtended],
+      list.append(list.map(keys, PaxSparse), list.map(keys, GlobalPaxSparse)),
+    )
+  list.each(encodings, fn(encoding) {
+    let plain = sparse_tar(encoding)
+    // Physical bytes fit comfortably; the logical sparse size is only 32 KiB.
+    let limit = 8192
+    assert bit_array.byte_size(plain) < limit
+    let assert Ok(first) = bit_array.slice(plain, 0, 512)
+    let assert Ok(rest) =
+      bit_array.slice(plain, 512, bit_array.byte_size(plain) - 512)
+    let concatenated = bit_array.concat([gzip(first), gzip(rest)])
+    let #(_, reads) =
+      with_tar_read_count(fn() {
+        should.equal(
+          extract_tar_with_limit(plain, limit),
+          Error(source_archive.InvalidArchive),
+        )
+        should.equal(
+          extract_tar_selected_with_limit(
+            plain,
+            notice.selected_notice_paths,
+            limit,
+          ),
+          Error(source_archive.InvalidArchive),
+        )
+        list.each([plain, gzip(plain), concatenated], fn(data) {
+          should.equal(
+            prepare_tar(data, limit),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_tar_gz_with_limit(data, limit),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_tar_gz_selected_with_limit(
+              data,
+              fn(_) { panic as "selection must not run for sparse archives" },
+              limit,
+            ),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_root_with_limit(data, "gleam.toml", limit),
+            Error(source_archive.InvalidArchive),
+          )
+        })
+      })
+    should.equal(reads, 0)
+  })
+}
+
+pub fn global_pax_deletion_records_allow_ordinary_extraction_test() {
+  let plain = global_pax_tar(<<"12 comment=\n":utf8>>)
+  let limit = 8192
+  assert bit_array.byte_size(plain) < limit
+  let expected =
+    Ok([
+      #("gleam.toml", <<"metadata":utf8>>),
+      #("LICENSE", <<"licence":utf8>>),
+    ])
+  should.equal(extract_tar_with_limit(plain, limit), expected)
+  list.each([plain, gzip(plain)], fn(data) {
+    should.equal(prepare_tar(data, limit), Ok(plain))
+    should.equal(extract_tar_gz_with_limit(data, limit), expected)
+    should.equal(
+      extract_tar_gz_selected_with_limit(
+        data,
+        notice.selected_notice_paths,
+        limit,
+      ),
+      Ok([#("LICENSE", <<"licence":utf8>>)]),
+    )
+    should.equal(
+      extract_root_with_limit(data, "gleam.toml", limit),
+      Ok(<<"metadata":utf8>>),
+    )
+  })
+}
+
+pub fn global_pax_empty_sparse_values_are_rejected_before_otp_test() {
+  let plain = global_pax_tar(<<"20 GNU.sparse.size=\n":utf8>>)
+  let limit = 8192
+  assert bit_array.byte_size(plain) < limit
+  let #(_, reads) =
+    with_tar_read_count(fn() {
+      list.each([plain, gzip(plain)], fn(data) {
+        should.equal(
+          prepare_tar(data, limit),
+          Error(source_archive.InvalidArchive),
+        )
+        should.equal(
+          extract_tar_gz_with_limit(data, limit),
+          Error(source_archive.InvalidArchive),
+        )
+        should.equal(
+          extract_tar_gz_selected_with_limit(
+            data,
+            notice.selected_notice_paths,
+            limit,
+          ),
+          Error(source_archive.InvalidArchive),
+        )
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", limit),
+          Error(source_archive.InvalidArchive),
+        )
+      })
+    })
+  should.equal(reads, 0)
+}
+
+pub fn sparse_markers_in_regular_payloads_are_not_headers_test() {
+  with_tar_gz(
+    [
+      #("gleam.toml", <<"metadata":utf8>>),
+      #("LICENSE", <<"licence":utf8>>),
+      #("assets/embedded.tar", sparse_tar(GnuSparse)),
+      #("assets/pax.txt", <<"26 GNU.sparse.size=32768\n":utf8>>),
+    ],
+    fn(bytes) {
+      let plain = gunzip(bytes)
+      let limit = bit_array.byte_size(plain)
+      list.each([plain, bytes], fn(data) {
+        should.equal(prepare_tar(data, limit), Ok(plain))
+        should.equal(
+          extract_tar_gz_selected_with_limit(
+            data,
+            notice.selected_notice_paths,
+            limit,
+          ),
+          Ok([#("LICENSE", <<"licence":utf8>>)]),
+        )
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", limit),
+          Ok(<<"metadata":utf8>>),
+        )
       })
     },
   )

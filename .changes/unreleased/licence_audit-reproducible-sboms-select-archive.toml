@@ -3,4 +3,6 @@ kind = "Fixed"
 body = """
 #### Reproducible SBOMs select archive root metadata correctly.
 
-Git source archives now use the root gleam.toml from flat archives or archives with one common wrapper directory, including paths with leading ./ segments. Nested metadata files, directories, and symbolic links no longer interfere with root metadata selection."""
+Git source archives now use the root gleam.toml from flat archives or archives with one common wrapper directory, including paths with leading ./ segments. Nested metadata files, directories, and symbolic links no longer interfere with root metadata selection.
+
+Sparse archive entries are rejected before metadata or file extraction. Small archives can no longer use sparse-file headers to allocate contents beyond the archive byte limit."""
