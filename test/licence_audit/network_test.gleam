@@ -69,6 +69,21 @@ fn sleep(wait_ms: Int) -> Nil
 @external(erlang, "network_test_ffi", "probe_owner_recovery")
 fn probe_owner_recovery() -> Nil
 
+@external(erlang, "network_test_ffi", "shared_ipv6_hosts")
+fn shared_ipv6_hosts() -> Nil
+
+@external(erlang, "network_test_ffi", "late_ipv6_after_fallback")
+fn late_ipv6_after_fallback() -> Nil
+
+@external(erlang, "network_test_ffi", "shared_warning_take")
+fn shared_warning_take() -> List(option.Option(String))
+
+@external(erlang, "network_test_ffi", "warning_producer_take")
+fn warning_producer_take() -> Nil
+
+@external(erlang, "network_test_ffi", "command_state_isolation")
+fn command_state_isolation() -> Nil
+
 @external(erlang, "network_test_ffi", "cancelled_open_replies")
 fn cancelled_open_replies() -> Nil
 
@@ -211,6 +226,27 @@ pub fn killed_probe_owner_does_not_poison_other_hosts_test() {
   reset()
   probe_owner_recovery()
   reset()
+}
+
+pub fn concurrent_workers_retain_both_verified_ipv6_hosts_test() {
+  shared_ipv6_hosts()
+}
+
+pub fn in_flight_ipv6_success_cannot_undo_ipv4_fallback_test() {
+  late_ipv6_after_fallback()
+}
+
+pub fn concurrent_warning_consumers_take_once_without_erasing_new_warning_test() {
+  let warnings = shared_warning_take()
+  should.equal(list.length(warnings), 8)
+  should.equal(list.filter(warnings, fn(warning) { warning != option.None }), [
+    option.Some("shared warning"),
+  ])
+  warning_producer_take()
+}
+
+pub fn new_command_resets_family_verified_hosts_and_warning_test() {
+  command_state_isolation()
 }
 
 pub fn timed_out_open_cannot_leave_replies_or_accept_a_late_result_test() {

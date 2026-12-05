@@ -1,0 +1,6 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Concurrent network workers keep the selected address family.
+
+Network workers retain all verified IPv6 hosts and cannot undo IPv4 fallback during a command. Each pending fallback warning is consumed once, without losing a newer warning."""

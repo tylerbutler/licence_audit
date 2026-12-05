@@ -61,6 +61,8 @@ normalise_await_up({error, timeout}, _Family) ->
     {error, timeout};
 normalise_await_up({error, {down, Reason}}, _Family) ->
     case httpc_adaptive_ffi:normalise_error({stream_error, Reason}) of
+        response_timeout ->
+            {error, timeout};
         {connection_failure, Kind, Detail} ->
             {error, {connection_failure, Kind, Detail}};
         {tls_failure, Detail} ->
