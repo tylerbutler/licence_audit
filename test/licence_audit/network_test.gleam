@@ -1,7 +1,7 @@
 import gleam/bit_array
 import gleam/http
 import gleam/http/request
-import gleam/http/response.{Response}
+import gleam/http/response.{type Response, Response}
 import gleam/int
 import gleam/list
 import gleam/option
