@@ -40,6 +40,12 @@ fn probe_failure(
   family: httpc_adaptive.IpFamily,
 ) -> archive_download.Error
 
+@external(erlang, "archive_download_test_ffi", "down_failure")
+fn down_failure(
+  reason: ProbeFailure,
+  family: httpc_adaptive.IpFamily,
+) -> archive_download.Error
+
 type TimeUnit {
   Millisecond
 }
@@ -179,6 +185,27 @@ pub fn tls_setup_stall_stops_at_total_deadline_test() {
   should.equal(outcome, Error(archive_download.Timeout))
 }
 
+pub fn direct_and_shutdown_setup_timeouts_are_archive_timeouts_test() {
+  list.each([httpc_adaptive.Ipv4, httpc_adaptive.Ipv6], fn(family) {
+    should.equal(probe_failure(Timeout, family), archive_download.Timeout)
+    list.each([Timeout, Etimedout], fn(reason) {
+      should.equal(down_failure(reason, family), archive_download.Timeout)
+    })
+  })
+}
+
+pub fn shutdown_connection_refusal_preserves_archive_diagnostic_test() {
+  list.each([httpc_adaptive.Ipv4, httpc_adaptive.Ipv6], fn(family) {
+    should.equal(
+      down_failure(Econnrefused, family),
+      archive_download.ConnectionFailure(
+        httpc_adaptive.ConnectionRefused,
+        "TCP connection refused (econnrefused)",
+      ),
+    )
+  })
+}
+
 pub fn source_download_preserves_tls_peer_verification_test() {
   with_untrusted_tls(fn(url) {
     let reason = case fetch(url, 2000, 64) {
@@ -229,9 +256,8 @@ pub fn archive_probe_reuses_command_ipv4_fallback_test() {
         Econnrefused | Enetunreach | Etimedout | Timeout -> {
           let assert option.Some(warning) = httpc_adaptive.take_warning()
           assert string.contains(warning, case reason {
-            Timeout -> "probe timed out after 1000ms"
-            Nxdomain | Econnrefused | Enetunreach | Etimedout ->
-              "connection failed:"
+            Etimedout | Timeout -> "probe timed out after 1000ms"
+            Nxdomain | Econnrefused | Enetunreach -> "connection failed:"
           })
         }
       }

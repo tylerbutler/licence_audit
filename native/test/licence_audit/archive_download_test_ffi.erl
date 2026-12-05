@@ -1,5 +1,5 @@
 -module(archive_download_test_ffi).
--export([with_response/4, with_untrusted_tls/1, probe_failure/2]).
+-export([with_response/4, with_untrusted_tls/1, probe_failure/2, down_failure/2]).
 
 probe_failure(Reason, Family) ->
     Result = case Reason of
@@ -7,6 +7,12 @@ probe_failure(Reason, Family) ->
         _ -> {error, {down, {shutdown, Reason}}}
     end,
     {error, Error} = archive_download_ffi:normalise_await_up(Result, Family),
+    Error.
+
+%% Gun may exit on its setup timeout before await_up's own timer fires.
+down_failure(Reason, Family) ->
+    {error, Error} = archive_download_ffi:normalise_await_up(
+        {error, {down, {shutdown, Reason}}}, Family),
     Error.
 
 %% Loopback transfers observe early socket closure as well as the returned
