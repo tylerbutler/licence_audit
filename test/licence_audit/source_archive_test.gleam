@@ -524,64 +524,112 @@ pub fn sparse_members_are_rejected_before_any_otp_tar_read_test() {
   })
 }
 
-pub fn global_pax_deletion_records_allow_ordinary_extraction_test() {
-  let plain = global_pax_tar(<<"12 comment=\n":utf8>>)
-  let limit = 8192
-  assert bit_array.byte_size(plain) < limit
-  let expected =
-    Ok([
-      #("gleam.toml", <<"metadata":utf8>>),
-      #("LICENSE", <<"licence":utf8>>),
-    ])
-  should.equal(extract_tar_with_limit(plain, limit), expected)
-  list.each([plain, gzip(plain)], fn(data) {
-    should.equal(prepare_tar(data, limit), Ok(plain))
-    should.equal(extract_tar_gz_with_limit(data, limit), expected)
-    should.equal(
-      extract_tar_gz_selected_with_limit(
-        data,
-        notice.selected_notice_paths,
-        limit,
-      ),
-      Ok([#("LICENSE", <<"licence":utf8>>)]),
-    )
-    should.equal(
-      extract_root_with_limit(data, "gleam.toml", limit),
-      Ok(<<"metadata":utf8>>),
-    )
-  })
-}
-
-pub fn global_pax_empty_sparse_values_are_rejected_before_otp_test() {
-  let plain = global_pax_tar(<<"20 GNU.sparse.size=\n":utf8>>)
-  let limit = 8192
-  assert bit_array.byte_size(plain) < limit
-  let #(_, reads) =
-    with_tar_read_count(fn() {
+pub fn global_pax_deletion_and_multiline_records_allow_extraction_test() {
+  list.each(
+    [<<"12 comment=\n":utf8>>, <<"15 comment=a\nb\n":utf8>>],
+    fn(record) {
+      let plain = global_pax_tar(record)
+      let limit = 8192
+      assert bit_array.byte_size(plain) < limit
+      let expected =
+        Ok([
+          #("gleam.toml", <<"metadata":utf8>>),
+          #("LICENSE", <<"licence":utf8>>),
+        ])
+      should.equal(extract_tar_with_limit(plain, limit), expected)
       list.each([plain, gzip(plain)], fn(data) {
-        should.equal(
-          prepare_tar(data, limit),
-          Error(source_archive.InvalidArchive),
-        )
-        should.equal(
-          extract_tar_gz_with_limit(data, limit),
-          Error(source_archive.InvalidArchive),
-        )
+        should.equal(prepare_tar(data, limit), Ok(plain))
+        should.equal(extract_tar_gz_with_limit(data, limit), expected)
         should.equal(
           extract_tar_gz_selected_with_limit(
             data,
             notice.selected_notice_paths,
             limit,
           ),
-          Error(source_archive.InvalidArchive),
+          Ok([#("LICENSE", <<"licence":utf8>>)]),
         )
         should.equal(
           extract_root_with_limit(data, "gleam.toml", limit),
+          Ok(<<"metadata":utf8>>),
+        )
+      })
+    },
+  )
+}
+
+pub fn global_pax_sparse_values_after_multiline_are_rejected_before_otp_test() {
+  list.each(
+    [
+      <<"20 GNU.sparse.size=\n":utf8>>,
+      <<"15 comment=a\nb\n20 GNU.sparse.size=\n":utf8>>,
+      <<"15 comment=a\nb\n25 GNU.sparse.size=32768\n":utf8>>,
+    ],
+    fn(record) {
+      let plain = global_pax_tar(record)
+      let limit = 8192
+      assert bit_array.byte_size(plain) < limit
+      let #(_, reads) =
+        with_tar_read_count(fn() {
+          should.equal(
+            extract_tar_with_limit(plain, limit),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_tar_selected_with_limit(
+              plain,
+              notice.selected_notice_paths,
+              limit,
+            ),
+            Error(source_archive.InvalidArchive),
+          )
+          list.each([plain, gzip(plain)], fn(data) {
+            should.equal(
+              prepare_tar(data, limit),
+              Error(source_archive.InvalidArchive),
+            )
+            should.equal(
+              extract_tar_gz_with_limit(data, limit),
+              Error(source_archive.InvalidArchive),
+            )
+            should.equal(
+              extract_tar_gz_selected_with_limit(
+                data,
+                notice.selected_notice_paths,
+                limit,
+              ),
+              Error(source_archive.InvalidArchive),
+            )
+            should.equal(
+              extract_root_with_limit(data, "gleam.toml", limit),
+              Error(source_archive.InvalidArchive),
+            )
+          })
+        })
+      should.equal(reads, 0)
+    },
+  )
+}
+
+pub fn global_pax_malformed_lengths_are_bounded_test() {
+  list.each(
+    [
+      <<"999999999999999999999999999999999999 comment=a\n":utf8>>,
+      <<"0 comment=a\n":utf8>>,
+      <<"3 comment=a\n":utf8>>,
+      <<"x comment=a\n":utf8>>,
+      <<"15 comment=a\n":utf8>>,
+      <<"15 comment=a\nb!":utf8>>,
+    ],
+    fn(record) {
+      let plain = global_pax_tar(record)
+      list.each([plain, gzip(plain)], fn(data) {
+        should.equal(
+          prepare_tar(data, 8192),
           Error(source_archive.InvalidArchive),
         )
       })
-    })
-  should.equal(reads, 0)
+    },
+  )
 }
 
 pub fn sparse_markers_in_regular_payloads_are_not_headers_test() {

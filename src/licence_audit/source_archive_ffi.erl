@@ -133,14 +133,15 @@ tar_octal(<<C, Rest/binary>>, Size) when C >= $0, C =< $7 ->
 tar_octal(_Field, _Size) ->
     {error, invalid_archive}.
 
-preflight_pax(Type, Payload) when Type =:= $x; Type =:= $g ->
+preflight_pax($g, Payload) ->
+    preflight_global_pax(Payload);
+preflight_pax($x, Payload) ->
     preflight_pax_records(Payload);
 preflight_pax(_Type, _Payload) ->
     ok.
 
 %% Follow OTP's newline/key parsing rather than trusting the pax length prefix:
 %% even a false record length must not conceal a key OTP would recognize.
-%% Global pax is checked too, although current OTP ignores its attributes.
 preflight_pax_records(<<>>) ->
     ok;
 preflight_pax_records(Payload) ->
@@ -158,6 +159,40 @@ preflight_pax_records(Payload) ->
             end;
         _ -> {error, invalid_archive}
     end.
+
+%% OTP ignores global attributes. Use their declared record boundaries so
+%% newlines in values are not mistaken for records or sparse keys.
+preflight_global_pax(<<>>) ->
+    ok;
+preflight_global_pax(Payload) ->
+    global_pax_length(Payload, byte_size(Payload), 0, 0).
+
+%% Bound the accumulator by available bytes before slicing; even a malicious
+%% decimal length never creates an integer or allocation of its declared size.
+global_pax_length(<<C, Rest/binary>>, Available, Length, Digits)
+        when C >= $0, C =< $9 ->
+    Next = Length * 10 + C - $0,
+    case Next =< Available of
+        true -> global_pax_length(Rest, Available, Next, Digits + 1);
+        false -> {error, invalid_archive}
+    end;
+global_pax_length(<<32, Rest/binary>>, _Available, Length, Digits)
+        when Digits > 0, Length > Digits + 1 ->
+    BodySize = Length - Digits - 1,
+    case byte_size(Rest) >= BodySize of
+        true ->
+            <<Attribute:(BodySize-1)/binary, Last, Tail/binary>> = Rest,
+            case {Last, binary:split(Attribute, <<"=">>)} of
+                {10, [<<"GNU.sparse.", _/binary>>, _Value]} ->
+                    {error, invalid_archive};
+                {10, [Key, _Value]} when Key =/= <<>> ->
+                    preflight_global_pax(Tail);
+                _ -> {error, invalid_archive}
+            end;
+        false -> {error, invalid_archive}
+    end;
+global_pax_length(_Payload, _Available, _Length, _Digits) ->
+    {error, invalid_archive}.
 
 inflate_input(_Zlib, <<>>, _Limit, _Size, Chunks) ->
     {ok, Chunks};
