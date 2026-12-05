@@ -136,9 +136,11 @@ fn scan(
         source_clients.fetch_hex_tarball,
       )
     })
+  let prod_paths = manifest.dep_paths_from(locked, prod_seed)
   let dep_paths = case options.scope {
-    cli.All -> manifest.dep_paths(locked)
-    cli.Prod -> manifest.dep_paths_from(locked, prod_seed)
+    // Production paths must win even when a development route is shorter.
+    cli.All -> dict.merge(manifest.dep_paths(locked), prod_paths)
+    cli.Prod -> prod_paths
   }
   let #(active_packages, active_skipped) = case options.scope {
     cli.All -> #(locked.packages, locked.skipped_packages)

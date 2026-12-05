@@ -9,6 +9,7 @@ import licence_audit/notice
 import licence_audit/osv
 import licence_audit/progress
 import licence_audit/source_archive
+import licence_audit/source_archive_test
 import licence_audit/test_policy
 import simplifile
 
@@ -36,7 +37,7 @@ fn write_project(name: String, project: String, mixed: Bool) -> String {
     False -> ["dev_dep"]
     True -> ["dev_dep", "prod_dep"]
   }
-  write_graph_project(name, project, packages, direct_names)
+  write_graph_project(name, project, packages, direct_names, fn(_) { archive() })
 }
 
 fn write_graph_project(
@@ -44,14 +45,16 @@ fn write_graph_project(
   project: String,
   packages: List(#(String, List(String))),
   direct_names: List(String),
+  archive_for: fn(String) -> BitArray,
 ) -> String {
   let root = "build/tmp/scope-185-" <> name
   let assert Ok(_) = simplifile.create_directory_all(root)
   let assert Ok(_) =
     simplifile.write(root <> "/gleam.toml", project_header <> project)
-  let assert Ok(checksum) = source_archive.sha256_hex(archive())
   let entries =
     list.map(packages, fn(package) {
+      let assert Ok(checksum) =
+        source_archive.sha256_hex(archive_for(package.0))
       "{ name = \""
       <> package.0
       <> "\", version = \"1.0.0\", source = \"hex\", outer_checksum = \""
@@ -349,6 +352,7 @@ pub fn production_reports_keep_full_chain_when_development_path_is_shorter_test(
         #("devtool", ["shared"]),
       ],
       ["app", "devtool"],
+      fn(_) { archive() },
     )
   let clients = selected_clients(["app", "middle", "shared"])
   list.each(
@@ -404,10 +408,131 @@ pub fn production_reports_keep_full_chain_when_development_path_is_shorter_test(
   )
   should.equal(all.exit_code, 0)
   assert string.contains(all.output, "└─ ? middle")
-  assert !string.contains(all.output, "└─ ? shared")
-  assert string.contains(all.output, "\n? shared")
+  assert string.contains(all.output, "   └─ ? shared")
+  assert !string.contains(all.output, "\n? shared")
   assert string.contains(all.output, "DEVELOPMENT DEPENDENCIES")
   assert string.contains(all.output, "? devtool")
+  cleanup(manifest_path)
+}
+
+pub fn all_scope_keeps_production_paths_and_failing_trees_test() -> Nil {
+  let passing_archive = source_archive_test.metadata_archive(["MIT"])
+  let failing_archive = archive()
+  let archive_for = fn(name) {
+    case name {
+      "shared" -> failing_archive
+      _ -> passing_archive
+    }
+  }
+  use #(name, production_requirements, production_path, non_hex) <- list.each([
+    #("shorter", ["middle"], ["zapp", "middle", "shared"], False),
+    #("equal", ["shared"], ["zapp", "shared"], False),
+    #("non-hex", ["middle"], ["zapp", "middle", "shared"], True),
+  ])
+  let packages = [
+    #("zapp", production_requirements),
+    #("shared", []),
+    #("adevtool", ["shared", "dev_leaf"]),
+    #("dev_leaf", []),
+  ]
+  let packages = case production_requirements {
+    ["middle"] -> [#("middle", ["shared"]), ..packages]
+    _ -> packages
+  }
+  let manifest_path =
+    write_graph_project(
+      "all-paths-" <> name,
+      "[dependencies]\nzapp = \"1.0.0\"\n[dev-dependencies]\nadevtool = \"1.0.0\"\n",
+      packages,
+      ["adevtool", "zapp"],
+      archive_for,
+    )
+  case non_hex {
+    False -> Nil
+    True -> {
+      let assert Ok(contents) = simplifile.read(manifest_path)
+      let assert Ok(_) =
+        simplifile.write(
+          manifest_path,
+          string.replace(
+            contents,
+            "name = \"middle\", version = \"1.0.0\", source = \"hex\"",
+            "name = \"middle\", version = \"1.0.0\", source = \"git\"",
+          ),
+        )
+      Nil
+    }
+  }
+  let clients =
+    licence_audit.Clients(
+      ..no_clients(),
+      notice_clients: notice.Clients(
+        ..no_clients().notice_clients,
+        fetch_hex_tarball: fn(name, _) {
+          assert !non_hex || name != "middle"
+          assert list.any(packages, fn(package) { package.0 == name })
+          Ok(archive_for(name))
+        },
+      ),
+    )
+  let report_args = ["report", "--ignore-config", "--scope=all"]
+  let text = run(manifest_path, report_args, clients)
+  should.equal(text.exit_code, 0)
+  let assert [production, development] =
+    string.split(text.output, "DEVELOPMENT DEPENDENCIES")
+  assert string.contains(production, "? zapp")
+  assert !string.contains(production, "\n? shared")
+  assert string.contains(development, "? adevtool")
+  assert string.contains(development, "└─ ? dev_leaf")
+  let shared_prefix = case production_path {
+    [_, _, _] -> "   └─ "
+    _ -> "└─ "
+  }
+  assert string.contains(production, shared_prefix <> "? shared")
+
+  let document =
+    run(manifest_path, list.append(report_args, ["--format=json"]), clients)
+  should.equal(document.exit_code, 0)
+  let row_decoder = {
+    use package <- decode.field("package", decode.string)
+    use scope <- decode.field("scope", decode.string)
+    use path <- decode.field("dependency_path", decode.list(decode.string))
+    decode.success(#(package, scope, path))
+  }
+  let rows_decoder = decode.at(["licences", "rows"], decode.list(row_decoder))
+  let assert Ok(rows) = json.parse(document.output, rows_decoder)
+  should.equal(
+    list.find(rows, fn(row) { row.0 == "shared" }),
+    Ok(#("shared", "prod", production_path)),
+  )
+  should.equal(
+    list.find(rows, fn(row) { row.0 == "dev_leaf" }),
+    Ok(#("dev_leaf", "dev", ["adevtool", "dev_leaf"])),
+  )
+  case non_hex {
+    False -> Nil
+    True ->
+      should.equal(
+        list.find(rows, fn(row) { row.0 == "middle" }),
+        Ok(#("middle", "prod", ["zapp", "middle"])),
+      )
+  }
+
+  let check =
+    run(
+      manifest_path,
+      ["check", test_policy.flag(["MIT"], ["Apache-2.0"]), "--scope=all"],
+      clients,
+    )
+  should.equal(check.exit_code, 1)
+  let assert [tree, findings] =
+    string.split(check.output, "Packages with findings:\n")
+  assert string.contains(tree, "✓ zapp")
+  assert string.contains(tree, shared_prefix <> "✗ shared")
+  assert !string.contains(tree, "adevtool")
+  assert !string.contains(tree, "dev_leaf")
+  assert !string.contains(tree, "DEVELOPMENT DEPENDENCIES")
+  assert string.contains(findings, "✗ shared")
   cleanup(manifest_path)
 }
 

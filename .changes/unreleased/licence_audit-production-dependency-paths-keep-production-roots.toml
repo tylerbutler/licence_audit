@@ -1,0 +1,7 @@
+package = "licence_audit"
+kind = "Fixed"
+body = '''
+#### Production dependency paths keep production roots.
+
+With `--scope=all`, text and JSON licence reports now keep production packages under their production roots, even when a development route is shorter or comes first alphabetically. Failed licence checks retain the correct production tree instead of a passing development tree. Paths through non-Hex dependencies remain intact.
+'''
