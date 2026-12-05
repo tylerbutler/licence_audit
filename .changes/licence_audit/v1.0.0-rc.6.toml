@@ -1,0 +1,199 @@
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Advisory detail failures preserve first-seen order.
+
+Vulnerability checks now report advisory detail failures in the order that OSV first returns the advisory IDs, including scans with more than 32 distinct IDs. The first operational error in JSON output follows the same order, and repeated IDs are fetched only once."""
+
+[fragments.source]
+commit = "ada0266190c3a15a2de0517544155cbc7d173a04"
+
+[[fragments.source.issues]]
+number = 431
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Archive connection setup timeouts keep their error type.
+
+Archive downloads report a timeout even when the connection exits before the readiness wait expires. Other connection failures retain their diagnostics."""
+
+[fragments.source]
+commit = "5417df6c2a344e13631a7262646292ceb5549fa2"
+
+[[fragments.source.issues]]
+number = 421
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Checks reject incomplete lockfile dependency graphs.
+
+All `check --checks` selections now return exit code 2 and name the missing target when a root or transitive dependency is not locked. The full graph is checked before scope filtering or network requests, so `--scope=prod` cannot hide an invalid development dependency. Empty dependency graphs remain valid, and vulnerability-only checks still work without archive checksums."""
+
+[fragments.source]
+commit = "beeaa030234ebf5f1efca0e68177d5c051e462d6"
+
+[[fragments.source.issues]]
+number = 422
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Concurrent network workers keep the selected address family.
+
+Network workers retain all verified IPv6 hosts and cannot undo IPv4 fallback during a command. Each pending fallback warning is consumed once, without losing a newer warning."""
+
+[fragments.source]
+commit = "5417df6c2a344e13631a7262646292ceb5549fa2"
+
+[[fragments.source.issues]]
+number = 421
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### CycloneDX vector ratings use their own severity.
+
+`sbom --vulns` now calculates each CVSS vector rating independently instead of copying the package's highest severity to every vector. A differing OSV advisory severity appears in a separate rating without a vector. Vulnerability gates still use the applicable package severity, and advisories without vectors retain their severity-only rating."""
+
+[fragments.source]
+commit = "1c14b8a64893494960c02bc93acd1fdea66e6dc0"
+
+[[fragments.source.issues]]
+number = 432
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Invalid command-line text reports a usage error.
+
+Arguments with invalid or incomplete UTF-8 now stop with a clear diagnostic and exit code 2 instead of crashing. Valid Unicode arguments and empty escript argument lists remain supported."""
+
+[fragments.source]
+commit = "591391d862f7fa61680ad6c529d901d0d6f7a213"
+
+[[fragments.source.issues]]
+number = 429
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Mutable Hex metadata expires at the correct time.
+
+Licence reports refresh cached Hex metadata when its timestamp is in the future or its age reaches seven days. Immutable metadata and stale-cache fallback remain unchanged."""
+
+[fragments.source]
+commit = "84045db3204b5e70da0f61712eba47f98b531fd2"
+
+[[fragments.source.issues]]
+number = 427
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### OSV range bounds no longer depend on event order.
+
+Vulnerability reports and checks now apply equal-version OSV range events in a consistent order. Fixed bounds exclude the matching version, and last-affected bounds include it but exclude later versions, even when an introduction has the same version."""
+
+[fragments.source]
+commit = "0bd26bc0e993e8f8e6c1890c4e2f9c6f2aabce30"
+
+[[fragments.source.issues]]
+number = 420
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Production dependency paths keep production roots.
+
+With `--scope=all`, text and JSON licence reports now keep production packages under their production roots, even when a development route is shorter or comes first alphabetically. Failed licence checks retain the correct production tree instead of a passing development tree. Paths through non-Hex dependencies remain intact."""
+
+[fragments.source]
+commit = "15d7831514fcc1a8595e7d88ebfccc8429a12db7"
+
+[[fragments.source.issues]]
+number = 433
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Progress metadata values use unambiguous quoting.
+
+Plain metadata tokens stay unquoted. Empty values and values with spaces, equals signs, quotes, backslashes, or control whitespace are quoted and escaped so each log record stays on one line."""
+
+[fragments.source]
+commit = "c4a834e2f97ab31469cb97ea3090f2b673c1f48c"
+
+[[fragments.source.issues]]
+number = 426
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Reproducible SBOMs select archive root metadata correctly.
+
+Git source archives now use the root gleam.toml from flat archives or archives with one common wrapper directory, including paths with leading ./ segments. Nested metadata files, directories, and symbolic links no longer interfere with root metadata selection.
+
+Sparse archive entries are rejected before metadata or file extraction. Small archives can no longer use sparse-file headers to allocate contents beyond the archive byte limit."""
+
+[fragments.source]
+commit = "522115c92b6113de57a6d54b503f2eb3d1497b9b"
+
+[[fragments.source.issues]]
+number = 425
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Root notices no longer hide bundled nested licences.
+
+The `notices` command finds nested licence files when a package has a non-blank root `NOTICE` but no usable root licence. It keeps both the attribution and the bundled licence instead of using a repository or SPDX fallback.
+
+Previously cached source, repository, and final notice materials are refreshed so existing caches do not retain the incomplete selection. Pinned SPDX records and repository tag results remain reusable."""
+
+[fragments.source]
+commit = "3fa1a579a2f58fcaa6d871bde9f07eac1e975c1e"
+
+[[fragments.source.issues]]
+number = 423
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Scoped exceptions accept emitted GitHub package identities.
+
+Advisory exceptions accept normalized GitHub `#subpath` fragments and full uppercase or mixed-case commit hashes. Commit matching ignores hexadecimal letter case while subpath matching remains case-sensitive, so each exception stays limited to the reviewed package directory."""
+
+[fragments.source]
+commit = "3f227918c4ad0e98a3b6b7dc255940dad569d3a5"
+
+[[fragments.source.issues]]
+number = 424
+
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### SPDX fallback omits duplicate licence texts.
+
+Mixed-case declarations such as `mit` and `MIT` now share one canonical licence text. The first occurrence and identifier order are preserved, licence and exception roles stay distinct, and custom reference case is unchanged."""
+
+[fragments.source]
+commit = "6636c522f462050c5d96f6fdb6ba35071ef79563"
+
+[[fragments.source.issues]]
+number = 428

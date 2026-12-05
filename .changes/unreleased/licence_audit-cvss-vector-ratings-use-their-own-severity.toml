@@ -1,7 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = '''
-#### CycloneDX vector ratings use their own severity.
-
-`sbom --vulns` now calculates each CVSS vector rating independently instead of copying the package's highest severity to every vector. A differing OSV advisory severity appears in a separate rating without a vector. Vulnerability gates still use the applicable package severity, and advisories without vectors retain their severity-only rating.
-'''
