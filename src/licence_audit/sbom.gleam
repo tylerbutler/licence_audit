@@ -1605,22 +1605,38 @@ fn vulnerability_json(embedded: EmbeddedVulnerability) -> json.Json {
 }
 
 /// One CycloneDX rating per selected CVSS vector, or a severity-only rating
-/// without vectors. Use the already scoped severity, including its applicable
-/// top-level fallback.
+/// without vectors. Keep a differing advisory severity separate from vectors.
 fn ratings_json(vuln: osv.Vulnerability) -> List(json.Json) {
   let severity = json.string(osv.severity_to_string(vuln.severity))
   let osv_source = json.object([#("name", json.string("OSV"))])
   case vuln.scores {
     [] -> [json.object([#("source", osv_source), #("severity", severity)])]
-    scores ->
-      list.map(scores, fn(score) {
-        json.object([
-          #("source", osv_source),
-          #("method", json.string(cvss_method(score.kind, score.vector))),
-          #("vector", json.string(score.vector)),
-          #("severity", severity),
-        ])
-      })
+    scores -> {
+      let severities = list.map(scores, osv.severity_from_score)
+      let ratings =
+        list.map2(scores, severities, fn(score, severity) {
+          json.object([
+            #("source", osv_source),
+            #("method", json.string(cvss_method(score.kind, score.vector))),
+            #("vector", json.string(score.vector)),
+            #("severity", json.string(osv.severity_to_string(severity))),
+          ])
+        })
+      case vuln.severity == osv.highest_severity_from_vectors(severities) {
+        True -> ratings
+        False ->
+          list.append(ratings, [
+            json.object([
+              #("source", osv_source),
+              #("severity", severity),
+              #(
+                "justification",
+                json.string("OSV advisory severity differs from CVSS vectors"),
+              ),
+            ]),
+          ])
+      }
+    }
   }
 }
 
