@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Invalid command-line text reports a usage error.
-
-Arguments with invalid or incomplete UTF-8 now stop with a clear diagnostic and exit code 2 instead of crashing. Valid Unicode arguments and empty escript argument lists remain supported."""
