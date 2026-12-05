@@ -10,7 +10,7 @@
     take_warning/0,
     reset_retry_state/0, host_failures/1, record_host_failure/1, clear_host_failures/1,
     now_ms/0, monotonic_ms/0, sleep/1, http_date_ms/1,
-    request_without_retry/10, prepare_tls/2
+    request_without_retry/10, request_without_retry/11, prepare_tls/2
 ]).
 
 -define(FAILURES_KEY, {?MODULE, host_failures}).
@@ -43,6 +43,11 @@ http_date_ms(Value) ->
 %% Gun is already installed for archives. One owned connection, no reconnects,
 %% one absolute timeout, and a raw response let Gleam enforce the retry policy.
 request_without_retry(Host, Port, Secure, Path, Method, Headers, Body, Timeout, Family, ReadErrorBody) ->
+    request_without_retry(Host, Port, Secure, Path, Method, Headers, Body,
+        Timeout, Family, ReadErrorBody, fun gun:open/3).
+
+request_without_retry(Host, Port, Secure, Path, Method, Headers, Body, Timeout,
+        Family, ReadErrorBody, Open) ->
     try
         Deadline = monotonic_ms() + Timeout,
         Transport = case Secure of true -> tls; false -> tcp end,
@@ -59,14 +64,14 @@ request_without_retry(Host, Port, Secure, Path, Method, Headers, Body, Timeout, 
                         tls_handshake_timeout => Timeout,
                         tls_opts => TlsOptions
                     },
-                    gun:open(binary_to_list(Host), Port, network_ffi:gun_options(Options))
+                    Open(binary_to_list(Host), Port, network_ffi:gun_options(Options))
             end
         end, Deadline) of
             {ok, Connection} ->
                 Monitor = erlang:monitor(process, Connection),
                 try
                     case await_deadline(
-                        fun(Wait) -> gun:await_up(Connection, Wait, Monitor) end,
+                        fun(Wait) -> network_ffi:await_up(Connection, Wait, Monitor) end,
                         Deadline
                     ) of
                         {ok, http} ->

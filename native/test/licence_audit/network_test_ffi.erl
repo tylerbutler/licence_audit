@@ -3,7 +3,8 @@
     workers_stopped/1, record_worker/2, kill_caller/2,
     with_peer/2, assert_drained/1, interrupt_http/2,
     probe_owner_recovery/0, cancelled_open_replies/0, queued_open_deadline/0,
-    preparation_failure/0,
+    preparation_failure/0, early_connection_error/1, early_archive_error/1,
+    delayed_guardian_reply/0, pending_down_waiter/0,
     lose_guardian/0, unconfirmed_open/0,
     shared_ipv6_hosts/0, late_ipv6_after_fallback/0, shared_warning_take/0,
     warning_producer_take/0, command_state_isolation/0,
@@ -434,6 +435,169 @@ preparation_failure() ->
             {error, followup}
         end, elapsed_ms() + 1000),
         nil
+    end).
+
+early_connection_error(Kind) ->
+    with_early_port(fun(Port) ->
+        httpc_adaptive_ffi:request_without_retry(
+            <<"127.0.0.1">>, Port, false, <<"/">>, <<"GET">>, [], <<>>,
+            3000, ipv4, false,
+            fun(Host, OpenPort, Options) ->
+                {ok, Connection} = early_factory(Kind, Host, OpenPort, Options),
+                assert_fresh_noproc(Connection),
+                {ok, Connection}
+            end)
+    end).
+
+early_archive_error(Kind) ->
+    {Connection, _} = early_connection(Kind),
+    try
+        {error, _} = Error =
+            archive_download_ffi:await_up(Connection, {milliseconds, 1000}, ipv4),
+        Error
+    after
+        network_ffi:before_close(Connection),
+        gun:flush(Connection)
+    end.
+
+early_connection(Kind) ->
+    Reason = case Kind of
+        refused -> {shutdown, econnrefused};
+        timed_out -> {shutdown, etimedout}
+    end,
+    Connection = with_early_port(fun(Port) ->
+        {ok, Pid} = network_ffi:open(fun() ->
+            Options = network_ffi:gun_options(#{
+                transport => tcp, protocols => [http], retry => 0,
+                tcp_opts => [inet], domain_lookup_timeout => 500,
+                connect_timeout => 500
+            }),
+            early_factory(Kind, {127, 0, 0, 1}, Port, Options)
+        end, elapsed_ms() + 3000),
+        Pid
+    end),
+    assert_fresh_noproc(Connection),
+    {Connection, Reason}.
+
+assert_fresh_noproc(Connection) ->
+    FreshMonitor = erlang:monitor(process, Connection),
+    try
+        {error, {down, noproc}} = gun:await_up(Connection, 1000, FreshMonitor)
+    after erlang:demonitor(FreshMonitor, [flush])
+    end.
+
+with_early_port(Action) ->
+    {ok, _} = application:ensure_all_started(gun),
+    {ok, Listener} = gen_tcp:listen(0,
+        [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    try
+        {ok, Port} = inet:port(Listener),
+        ok = gen_tcp:close(Listener),
+        Action(Port)
+    after gen_tcp:close(Listener)
+    end.
+
+early_factory(refused, Host, Port, Options) ->
+    {ok, Pid} = gun:open(Host, Port, Options),
+    wait_early_exit(Pid, erlang:monitor(process, Pid));
+early_factory(timed_out, _, _, Options) ->
+    #{event_handler := {network_events_ffi, EventState}} = Options,
+    {Pid, Monitor} = spawn_monitor(fun() ->
+        network_events_ffi:init(#{}, EventState),
+        exit({shutdown, etimedout})
+    end),
+    wait_early_exit(Pid, Monitor).
+
+wait_early_exit(Pid, Monitor) ->
+    try
+        receive {'DOWN', Monitor, process, Pid, _} -> {ok, Pid}
+        after 1000 -> error(early_connection_did_not_exit)
+        end
+    after
+        CleanupMonitor = erlang:monitor(process, Pid),
+        exit(Pid, kill),
+        try
+            receive {'DOWN', CleanupMonitor, process, Pid, _} -> ok
+            after 1000 -> error(early_connection_cleanup_unconfirmed)
+            end
+        after
+            erlang:demonitor(CleanupMonitor, [flush]),
+            erlang:demonitor(Monitor, [flush])
+        end
+    end.
+
+delayed_guardian_reply() ->
+    network_ffi:with_command(fun() ->
+        {Connection, Reason} = early_connection(timed_out),
+        Guardian = erlang:get({network_ffi, guardian}),
+        true = erlang:suspend_process(Guardian),
+        Outcome = try
+            Started = elapsed_ms(),
+            {error, _} = Result =
+                archive_download_ffi:await_up(Connection, {milliseconds, 40}, ipv4),
+            true = elapsed_ms() - Started < 500,
+            Result
+        after erlang:resume_process(Guardian)
+        end,
+        Monitor = erlang:monitor(process, Connection),
+        try
+            {error, {down, Reason}} = network_ffi:await_up(Connection, 1000, Monitor),
+            network_ffi:before_close(Connection),
+            {messages, Messages} = process_info(self(), messages),
+            [] = [Message || Message = {ReplyReference, ReplyReason} <- Messages,
+                is_reference(ReplyReference), ReplyReason =:= Reason],
+            Outcome
+        after
+            erlang:demonitor(Monitor, [flush]),
+            gun:flush(Connection)
+        end
+    end).
+
+pending_down_waiter() ->
+    network_ffi:with_command(fun() ->
+        {ok, Connection} = network_ffi:open(fun() ->
+            #{event_handler := {network_events_ffi, EventState}} =
+                network_ffi:gun_options(#{transport => tcp}),
+            Factory = self(),
+            Ready = make_ref(),
+            {Pid, ChildMonitor} = spawn_monitor(fun() ->
+                network_events_ffi:init(#{}, EventState),
+                Factory ! {Ready, self(), ready},
+                receive never -> ok end
+            end),
+            try
+                receive
+                    {Ready, Pid, ready} -> {ok, Pid};
+                    {'DOWN', ChildMonitor, process, Pid, InitFailure} ->
+                        error({pending_connection_init_failed, InitFailure})
+                after 1000 -> error(pending_connection_ready_timeout)
+                end
+            catch
+                Class:Failure:Stack ->
+                    exit(Pid, kill),
+                    wait_early_exit(Pid, erlang:monitor(process, Pid)),
+                    erlang:raise(Class, Failure, Stack)
+            after erlang:demonitor(ChildMonitor, [flush])
+            end
+        end, elapsed_ms() + 3000),
+        Monitor = erlang:monitor(process, Connection),
+        Reply = erlang:alias(),
+        Reference = make_ref(),
+        Reason = {shutdown, econnrefused},
+        try
+            Guardian = erlang:get({network_ffi, guardian}),
+            Guardian ! {connection_down, self(), Reply, Reference, Connection},
+            network_ffi:before_close(Connection),
+            exit(Connection, Reason),
+            receive {Reference, Reason} -> nil
+            after 1000 -> error(pending_down_waiter_not_released)
+            end
+        after
+            erlang:unalias(Reply),
+            exit(Connection, kill),
+            wait_early_exit(Connection, Monitor),
+            gun:flush(Connection)
+        end
     end).
 
 record_worker(State, Index) ->
