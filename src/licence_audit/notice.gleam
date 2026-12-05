@@ -298,10 +298,9 @@ fn usable_notice_files(
 ) -> Result(List(source_archive.ArchiveFile), error) {
   use files <- result.try(read(False))
   let usable = list.filter(files, fn(file) { !blank_archive_file(file) })
-  let discarded_blank = list.any(files, blank_archive_file)
   let usable_licence =
     list.any(usable, fn(file) { is_licence_basename(basename(file.path)) })
-  case discarded_blank && !usable_licence {
+  case !usable_licence {
     True ->
       read(True)
       |> result.map(list.filter(_, fn(file) { !blank_archive_file(file) }))

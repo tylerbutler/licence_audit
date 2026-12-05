@@ -154,7 +154,7 @@ fn final_cache_key(package: notice.NoticePackage, identity: String) -> String {
     |> json.to_string
     |> bit_array.from_string
     |> checksum_of
-  "pkg:v3:"
+  "pkg:v4:"
   <> identity
   <> ":metadata:"
   <> metadata
@@ -456,10 +456,10 @@ pub fn attribution_in_spdx_directory_cannot_resolve_or_revive_from_cache_test() 
         let attribution = [
           notice.NoticeFile("SPDX-License-List/NOTICE", "attribution"),
         ]
-        notice_cache.put_files(cache, "source:v2:" <> identity, attribution)
+        notice_cache.put_files(cache, "source:v3:" <> identity, attribution)
         notice_cache.put_files(
           cache,
-          "repo:v2:github:owner/repo@commit",
+          "repo:v3:github:owner/repo@commit",
           attribution,
         )
         list.each(["LicenseRef-Custom", "mit"], fn(declared) {
@@ -509,8 +509,8 @@ pub fn stale_blank_source_repository_and_final_caches_are_repaired_test() {
   let final_key = final_cache_key(package, identity)
   let cache = notice_cache.open(notice_cache.Enabled(path: Some(path)))
   let blank_files = [notice.NoticeFile("LICENSE", " \t\r\n")]
-  notice_cache.put_files(cache, "source:v2:" <> identity, blank_files)
-  notice_cache.put_files(cache, "repo:v2:github:owner/repo@commit", blank_files)
+  notice_cache.put_files(cache, "source:v3:" <> identity, blank_files)
+  notice_cache.put_files(cache, "repo:v3:github:owner/repo@commit", blank_files)
   let live =
     clients(
       fn(_, _) { Ok(source) },
@@ -547,10 +547,10 @@ pub fn stale_blank_source_repository_and_final_caches_are_repaired_test() {
   let assert None = notice_cache.close(cache)
 }
 
-pub fn old_empty_material_caches_do_not_hide_nested_licences_test() {
+pub fn old_notice_only_material_caches_do_not_hide_nested_licences_test() {
   source_archive_test.with_tar_gz(
     [
-      #("repo/NOTICE", <<" \t\r\n":utf8>>),
+      #("repo/NOTICE", <<"Package attribution":utf8>>),
       #("repo/README.md", <<"readme":utf8>>),
       #("repo/legal/LICENSE", <<"Nested licence text":utf8>>),
     ],
@@ -577,11 +577,12 @@ pub fn old_empty_material_caches_do_not_hide_nested_licences_test() {
         let cache =
           notice_cache.open(
             notice_cache.Enabled(
-              path: Some(fresh_cache_path("old_empty_" <> package.name)),
+              path: Some(fresh_cache_path("old_notice_only_" <> package.name)),
             ),
           )
-        notice_cache.put_files(cache, "source:" <> identity, [])
-        notice_cache.put_files(cache, "repo:github:owner/repo@commit", [])
+        let attribution = notice.NoticeFile("NOTICE", "Package attribution")
+        notice_cache.put_files(cache, "source:v2:" <> identity, [attribution])
+        notice_cache.put_files(cache, "repo:v2:github:owner/repo@commit", [])
         notice_cache.put_text(
           cache,
           "spdx-index:" <> spdx.license_list_commit <> ":licenses",
@@ -594,8 +595,13 @@ pub fn old_empty_material_caches_do_not_hide_nested_licences_test() {
         )
         notice_cache.put_files(
           cache,
-          string.replace(final_cache_key(package, identity), "pkg:v3:", "pkg:"),
+          string.replace(
+            final_cache_key(package, identity),
+            "pkg:v4:",
+            "pkg:v3:",
+          ),
           [
+            attribution,
             notice.spdx_file(
               spdx.LicenseRequirement("MIT"),
               "Old canonical text",
@@ -754,7 +760,7 @@ pub fn branch_candidates_and_legacy_materials_cannot_supply_tag_licences_test() 
       let identity = label <> "@1.0.0@hex:" <> checksum_of(source)
       let cache =
         notice_cache.open(notice_cache.Enabled(Some(fresh_cache_path(label))))
-      notice_cache.put_files(cache, "source:v2:" <> identity, [
+      notice_cache.put_files(cache, "source:v3:" <> identity, [
         notice.NoticeFile("NOTICE", "Locked attribution"),
       ])
       notice_cache.put_text(
@@ -764,13 +770,13 @@ pub fn branch_candidates_and_legacy_materials_cannot_supply_tag_licences_test() 
       )
       notice_cache.put_files(
         cache,
-        string.replace(final_cache_key(package, identity), "pkg:v3:", "pkg:v2:"),
+        string.replace(final_cache_key(package, identity), "pkg:v4:", "pkg:v2:"),
         [notice.NoticeFile("LICENSE", "Wrong branch licence")],
       )
       // Immutable repository and pinned SPDX records must remain reusable.
       notice_cache.put_files(
         cache,
-        "repo:v2:" <> repository.describe(repo) <> "@tag-commit",
+        "repo:v3:" <> repository.describe(repo) <> "@tag-commit",
         [
           notice.NoticeFile("LICENSE", "Release tag licence"),
         ],
@@ -1302,7 +1308,7 @@ pub fn git_subdirectory_notice_caches_are_isolated_test() {
             "abcdef",
             pair.0,
           )
-        should.equal(notice_cache.get_files(cache, "source:v2:" <> identity), #(
+        should.equal(notice_cache.get_files(cache, "source:v3:" <> identity), #(
           Ok(files),
           None,
         ))
@@ -1685,7 +1691,7 @@ pub fn legacy_final_and_undated_tag_cannot_bypass_revalidation_test() {
     package.name
     <> "@1.0.0@hex:"
     <> checksum_of(read_bytes("notice_only_hex.tar"))
-  notice_cache.put_files(cache, "source:v2:" <> identity, [
+  notice_cache.put_files(cache, "source:v3:" <> identity, [
     notice.NoticeFile("NOTICE", "Locked attribution"),
   ])
   notice_cache.put_files(cache, final_cache_key(package, identity), [
@@ -1694,7 +1700,7 @@ pub fn legacy_final_and_undated_tag_cannot_bypass_revalidation_test() {
   let assert Ok(table) = cache_dir.open_table(Some(root), "notices-v3", "test")
   let assert Ok(Nil) =
     cache_dir.insert(table, "tag:v2:github:owner/repo@v1.0.0", "commit-a")
-  notice_cache.put_files(cache, "repo:v2:github:owner/repo@commit-b", [
+  notice_cache.put_files(cache, "repo:v3:github:owner/repo@commit-b", [
     notice.NoticeFile("LICENSE", "Commit B licence"),
   ])
   let assert #(Ok(resolution), None) =
