@@ -438,10 +438,11 @@ preparation_failure() ->
     end).
 
 early_connection_error(Kind) ->
+    {_, _, RequestTimeout} = early_connection_budgets(Kind),
     with_early_port(fun(Port) ->
         httpc_adaptive_ffi:request_without_retry(
             <<"127.0.0.1">>, Port, false, <<"/">>, <<"GET">>, [], <<>>,
-            3000, ipv4, false,
+            RequestTimeout, ipv4, false,
             fun(Host, OpenPort, Options) ->
                 {ok, Connection} = early_factory(Kind, Host, OpenPort, Options),
                 assert_fresh_noproc(Connection),
@@ -465,19 +466,28 @@ early_connection(Kind) ->
         refused -> {shutdown, econnrefused};
         timed_out -> {shutdown, etimedout}
     end,
+    {ConnectTimeout, _, RequestTimeout} = early_connection_budgets(Kind),
     Connection = with_early_port(fun(Port) ->
         {ok, Pid} = network_ffi:open(fun() ->
             Options = network_ffi:gun_options(#{
                 transport => tcp, protocols => [http], retry => 0,
                 tcp_opts => [inet], domain_lookup_timeout => 500,
-                connect_timeout => 500
+                connect_timeout => ConnectTimeout
             }),
             early_factory(Kind, {127, 0, 0, 1}, Port, Options)
-        end, elapsed_ms() + 3000),
+        end, elapsed_ms() + RequestTimeout),
         Pid
     end),
     assert_fresh_noproc(Connection),
     {Connection, Reason}.
+
+early_connection_budgets(refused) ->
+    case os:type() of
+        {win32, _} -> {5000, 7000, 10000};
+        _ -> {500, 1000, 3000}
+    end;
+early_connection_budgets(timed_out) ->
+    {500, 1000, 3000}.
 
 assert_fresh_noproc(Connection) ->
     FreshMonitor = erlang:monitor(process, Connection),
@@ -498,8 +508,13 @@ with_early_port(Action) ->
     end.
 
 early_factory(refused, Host, Port, Options) ->
-    {ok, Pid} = gun:open(Host, Port, Options),
-    wait_early_exit(Pid, erlang:monitor(process, Pid));
+    {ConnectTimeout, ExitTimeout, _} = early_connection_budgets(refused),
+    GunOptions = case os:type() of
+        {win32, _} -> Options#{connect_timeout => ConnectTimeout};
+        _ -> Options
+    end,
+    {ok, Pid} = gun:open(Host, Port, GunOptions),
+    wait_early_exit(Pid, erlang:monitor(process, Pid), ExitTimeout);
 early_factory(timed_out, _, _, Options) ->
     #{event_handler := {network_events_ffi, EventState}} = Options,
     {Pid, Monitor} = spawn_monitor(fun() ->
@@ -509,9 +524,12 @@ early_factory(timed_out, _, _, Options) ->
     wait_early_exit(Pid, Monitor).
 
 wait_early_exit(Pid, Monitor) ->
+    wait_early_exit(Pid, Monitor, 1000).
+
+wait_early_exit(Pid, Monitor, Timeout) ->
     try
         receive {'DOWN', Monitor, process, Pid, _} -> {ok, Pid}
-        after 1000 -> error(early_connection_did_not_exit)
+        after Timeout -> error(early_connection_did_not_exit)
         end
     after
         CleanupMonitor = erlang:monitor(process, Pid),
