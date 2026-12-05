@@ -183,6 +183,19 @@ pub fn with_tar_gz(
   check: fn(BitArray) -> a,
 ) -> a
 
+type NonRegularEntry {
+  Directory
+  Symlink
+}
+
+@external(erlang, "source_archive_test_ffi", "with_non_regular_tar_gz")
+fn with_non_regular_tar_gz(
+  name: String,
+  kind: NonRegularEntry,
+  entries: List(#(String, BitArray)),
+  check: fn(BitArray) -> a,
+) -> a
+
 @external(erlang, "source_archive_test_ffi", "large_binary")
 fn large_binary() -> BitArray
 
@@ -200,6 +213,22 @@ fn corrupt_crc(bytes: BitArray) -> BitArray
 
 @external(erlang, "source_archive_test_ffi", "incompressible_binary")
 fn incompressible_binary() -> BitArray
+
+type SparseEncoding {
+  GnuSparse
+  GnuSparseExtended
+  PaxSparse(key: String)
+  GlobalPaxSparse(key: String)
+}
+
+@external(erlang, "source_archive_test_ffi", "sparse_tar")
+fn sparse_tar(encoding: SparseEncoding) -> BitArray
+
+@external(erlang, "source_archive_test_ffi", "with_tar_read_count")
+fn with_tar_read_count(check: fn() -> a) -> #(a, Int)
+
+@external(erlang, "source_archive_test_ffi", "global_pax_tar")
+fn global_pax_tar(record: BitArray) -> BitArray
 
 @external(erlang, "source_archive_ffi", "extract_tar")
 fn extract_tar_with_limit(
@@ -423,6 +452,211 @@ pub fn extraction_limits_include_unselected_members_test() {
             expected_full,
           )
         })
+      })
+    },
+  )
+}
+
+pub fn sparse_members_are_rejected_before_any_otp_tar_read_test() {
+  let keys = [
+    "GNU.sparse.size",
+    "GNU.sparse.realsize",
+    "GNU.sparse.numblocks",
+    "GNU.sparse.offset",
+    "GNU.sparse.numbytes",
+    "GNU.sparse.map",
+    "GNU.sparse.major",
+    "GNU.sparse.minor",
+    "GNU.sparse.name",
+  ]
+  let encodings =
+    list.append(
+      [GnuSparse, GnuSparseExtended],
+      list.append(list.map(keys, PaxSparse), list.map(keys, GlobalPaxSparse)),
+    )
+  list.each(encodings, fn(encoding) {
+    let plain = sparse_tar(encoding)
+    // Physical bytes fit comfortably; the logical sparse size is only 32 KiB.
+    let limit = 8192
+    assert bit_array.byte_size(plain) < limit
+    let assert Ok(first) = bit_array.slice(plain, 0, 512)
+    let assert Ok(rest) =
+      bit_array.slice(plain, 512, bit_array.byte_size(plain) - 512)
+    let concatenated = bit_array.concat([gzip(first), gzip(rest)])
+    let #(_, reads) =
+      with_tar_read_count(fn() {
+        should.equal(
+          extract_tar_with_limit(plain, limit),
+          Error(source_archive.InvalidArchive),
+        )
+        should.equal(
+          extract_tar_selected_with_limit(
+            plain,
+            notice.selected_notice_paths,
+            limit,
+          ),
+          Error(source_archive.InvalidArchive),
+        )
+        list.each([plain, gzip(plain), concatenated], fn(data) {
+          should.equal(
+            prepare_tar(data, limit),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_tar_gz_with_limit(data, limit),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_tar_gz_selected_with_limit(
+              data,
+              fn(_) { panic as "selection must not run for sparse archives" },
+              limit,
+            ),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_root_with_limit(data, "gleam.toml", limit),
+            Error(source_archive.InvalidArchive),
+          )
+        })
+      })
+    should.equal(reads, 0)
+  })
+}
+
+pub fn global_pax_deletion_and_multiline_records_allow_extraction_test() {
+  list.each(
+    [<<"12 comment=\n":utf8>>, <<"15 comment=a\nb\n":utf8>>],
+    fn(record) {
+      let plain = global_pax_tar(record)
+      let limit = 8192
+      assert bit_array.byte_size(plain) < limit
+      let expected =
+        Ok([
+          #("gleam.toml", <<"metadata":utf8>>),
+          #("LICENSE", <<"licence":utf8>>),
+        ])
+      should.equal(extract_tar_with_limit(plain, limit), expected)
+      list.each([plain, gzip(plain)], fn(data) {
+        should.equal(prepare_tar(data, limit), Ok(plain))
+        should.equal(extract_tar_gz_with_limit(data, limit), expected)
+        should.equal(
+          extract_tar_gz_selected_with_limit(
+            data,
+            notice.selected_notice_paths,
+            limit,
+          ),
+          Ok([#("LICENSE", <<"licence":utf8>>)]),
+        )
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", limit),
+          Ok(<<"metadata":utf8>>),
+        )
+      })
+    },
+  )
+}
+
+pub fn global_pax_sparse_values_after_multiline_are_rejected_before_otp_test() {
+  list.each(
+    [
+      <<"20 GNU.sparse.size=\n":utf8>>,
+      <<"15 comment=a\nb\n20 GNU.sparse.size=\n":utf8>>,
+      <<"15 comment=a\nb\n25 GNU.sparse.size=32768\n":utf8>>,
+    ],
+    fn(record) {
+      let plain = global_pax_tar(record)
+      let limit = 8192
+      assert bit_array.byte_size(plain) < limit
+      let #(_, reads) =
+        with_tar_read_count(fn() {
+          should.equal(
+            extract_tar_with_limit(plain, limit),
+            Error(source_archive.InvalidArchive),
+          )
+          should.equal(
+            extract_tar_selected_with_limit(
+              plain,
+              notice.selected_notice_paths,
+              limit,
+            ),
+            Error(source_archive.InvalidArchive),
+          )
+          list.each([plain, gzip(plain)], fn(data) {
+            should.equal(
+              prepare_tar(data, limit),
+              Error(source_archive.InvalidArchive),
+            )
+            should.equal(
+              extract_tar_gz_with_limit(data, limit),
+              Error(source_archive.InvalidArchive),
+            )
+            should.equal(
+              extract_tar_gz_selected_with_limit(
+                data,
+                notice.selected_notice_paths,
+                limit,
+              ),
+              Error(source_archive.InvalidArchive),
+            )
+            should.equal(
+              extract_root_with_limit(data, "gleam.toml", limit),
+              Error(source_archive.InvalidArchive),
+            )
+          })
+        })
+      should.equal(reads, 0)
+    },
+  )
+}
+
+pub fn global_pax_malformed_lengths_are_bounded_test() {
+  list.each(
+    [
+      <<"999999999999999999999999999999999999 comment=a\n":utf8>>,
+      <<"0 comment=a\n":utf8>>,
+      <<"3 comment=a\n":utf8>>,
+      <<"x comment=a\n":utf8>>,
+      <<"15 comment=a\n":utf8>>,
+      <<"15 comment=a\nb!":utf8>>,
+    ],
+    fn(record) {
+      let plain = global_pax_tar(record)
+      list.each([plain, gzip(plain)], fn(data) {
+        should.equal(
+          prepare_tar(data, 8192),
+          Error(source_archive.InvalidArchive),
+        )
+      })
+    },
+  )
+}
+
+pub fn sparse_markers_in_regular_payloads_are_not_headers_test() {
+  with_tar_gz(
+    [
+      #("gleam.toml", <<"metadata":utf8>>),
+      #("LICENSE", <<"licence":utf8>>),
+      #("assets/embedded.tar", sparse_tar(GnuSparse)),
+      #("assets/pax.txt", <<"26 GNU.sparse.size=32768\n":utf8>>),
+    ],
+    fn(bytes) {
+      let plain = gunzip(bytes)
+      let limit = bit_array.byte_size(plain)
+      list.each([plain, bytes], fn(data) {
+        should.equal(prepare_tar(data, limit), Ok(plain))
+        should.equal(
+          extract_tar_gz_selected_with_limit(
+            data,
+            notice.selected_notice_paths,
+            limit,
+          ),
+          Ok([#("LICENSE", <<"licence":utf8>>)]),
+        )
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", limit),
+          Ok(<<"metadata":utf8>>),
+        )
       })
     },
   )
@@ -724,6 +958,148 @@ pub fn extract_root_file_tar_gz_reads_only_root_metadata_test() {
   should.equal(
     source_archive.extract_root_file_tar_gz(bits, "missing.toml"),
     Error(source_archive.MissingRootFile),
+  )
+}
+
+pub fn root_metadata_distinguishes_flat_and_wrapped_archives_test() {
+  list.each(["", "./", "././"], fn(prefix) {
+    list.each(["", "repo/"], fn(wrapper) {
+      with_tar_gz(
+        [
+          #(prefix <> wrapper <> "gleam.toml", <<"root":utf8>>),
+          #(wrapper <> "examples/gleam.toml", <<"example":utf8>>),
+          #("././" <> wrapper <> "src/main.gleam", <<"source":utf8>>),
+        ],
+        fn(bytes) {
+          list.each([bytes, gunzip(bytes)], fn(data) {
+            should.equal(
+              source_archive.extract_root_file_tar_gz(data, "gleam.toml"),
+              Ok(<<"root":utf8>>),
+            )
+          })
+        },
+      )
+    })
+  })
+}
+
+pub fn root_metadata_uses_the_full_regular_file_inventory_test() {
+  list.each(
+    [
+      [],
+      [#("README.md", <<"readme":utf8>>)],
+      [
+        #("README.md", <<"readme":utf8>>),
+        #("examples/gleam.toml", <<"not root":utf8>>),
+      ],
+      [
+        #("repo/gleam.toml", <<"not a common root":utf8>>),
+        #("other/README.md", <<"readme":utf8>>),
+      ],
+      [#("repo/examples/gleam.toml", <<"nested":utf8>>)],
+      [
+        #("gleam.toml", <<"first":utf8>>),
+        #("././gleam.toml", <<"duplicate":utf8>>),
+      ],
+      [
+        #("repo/gleam.toml", <<"first":utf8>>),
+        #("./repo/gleam.toml", <<"duplicate":utf8>>),
+      ],
+      [
+        #("gleam.toml", <<"first":utf8>>),
+        #("gleam.toml", <<"duplicate":utf8>>),
+      ],
+    ],
+    fn(entries) {
+      with_tar_gz(entries, fn(bytes) {
+        should.equal(
+          source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+          Error(source_archive.MissingRootFile),
+        )
+      })
+    },
+  )
+}
+
+pub fn root_metadata_ignores_directory_and_symlink_collisions_test() {
+  list.each([Directory, Symlink], fn(kind) {
+    list.each(["", "repo/"], fn(wrapper) {
+      // An identically named non-regular member is not a duplicate file.
+      with_non_regular_tar_gz(
+        wrapper <> "gleam.toml",
+        kind,
+        [#(wrapper <> "gleam.toml", <<"root":utf8>>)],
+        fn(bytes) {
+          should.equal(
+            source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+            Ok(<<"root":utf8>>),
+          )
+        },
+      )
+      // Non-regular entries neither supply metadata nor determine the wrapper.
+      with_non_regular_tar_gz(
+        "gleam.toml",
+        kind,
+        [#("repo/gleam.toml", <<"root":utf8>>)],
+        fn(bytes) {
+          should.equal(
+            source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+            Ok(<<"root":utf8>>),
+          )
+        },
+      )
+    })
+    with_non_regular_tar_gz("gleam.toml", kind, [], fn(bytes) {
+      should.equal(
+        source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+        Error(source_archive.MissingRootFile),
+      )
+    })
+  })
+}
+
+pub fn root_metadata_does_not_accept_absolute_or_parent_paths_test() {
+  list.each(
+    [
+      "/gleam.toml",
+      "../gleam.toml",
+      "repo/../gleam.toml",
+    ],
+    fn(path) {
+      with_tar_gz([#(path, <<"not root":utf8>>)], fn(bytes) {
+        should.equal(
+          source_archive.extract_root_file_tar_gz(bytes, "gleam.toml"),
+          Error(source_archive.MissingRootFile),
+        )
+      })
+    },
+  )
+  should.equal(
+    source_archive.extract_root_file_tar_gz(<<1:size(1)>>, "gleam.toml"),
+    Error(source_archive.InvalidArchive),
+  )
+}
+
+pub fn prefixed_root_metadata_preserves_exact_archive_byte_limit_test() {
+  with_tar_gz(
+    [
+      #("././repo/gleam.toml", <<"root":utf8>>),
+      #("repo/assets/unused.bin", <<"unselected":utf8>>),
+    ],
+    fn(bytes) {
+      let plain = gunzip(bytes)
+      let size = bit_array.byte_size(plain)
+      list.each([bytes, plain], fn(data) {
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", size),
+          Ok(<<"root":utf8>>),
+        )
+        should.equal(
+          extract_root_with_limit(data, "gleam.toml", size - 1),
+          Error(source_archive.InvalidArchive),
+        )
+      })
+    },
   )
 }
 
