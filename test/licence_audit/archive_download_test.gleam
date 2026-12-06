@@ -10,6 +10,7 @@ import gleeunit/should
 import gluegun/error
 import licence_audit/archive_download
 import licence_audit/httpc_adaptive
+import licence_audit/network_retry_test
 import licence_audit/notice
 
 @external(erlang, "archive_download_test_ffi", "with_response")
@@ -192,6 +193,65 @@ pub fn direct_and_shutdown_setup_timeouts_are_archive_timeouts_test() {
       should.equal(down_failure(reason, family), archive_download.Timeout)
     })
   })
+}
+
+pub fn three_exhausted_setup_timeouts_stop_before_fourth_archive_transport_test() {
+  use reason <- list.each([Timeout, Etimedout])
+  use <- network_retry_test.with_script([])
+  let assert Ok(archive_request) = request.to("https://archive.invalid/pkg")
+  let archive_request = request.set_body(archive_request, <<>>)
+  let client = fn(sent, _, family, _) {
+    network_retry_test.record_request(request.map(sent, fn(_) { "" }))
+    Error(down_failure(reason, family))
+  }
+  list.each([1, 2, 3], fn(operation) {
+    should.equal(httpc_adaptive.admit(archive_request.host), Ok(Nil))
+    should.equal(
+      archive_download.fetch_with(archive_request, 5000, 64, client),
+      Error(archive_download.Timeout),
+    )
+    // The first operation also probes IPv6; only exhausted operations count.
+    should.equal(list.length(network_retry_test.requests()), operation + 1)
+  })
+  should.equal(
+    httpc_adaptive.admit(archive_request.host),
+    Error(httpc_adaptive.HostUnavailable(archive_request.host)),
+  )
+  should.equal(
+    archive_download.fetch_with(archive_request, 5000, 64, client),
+    Error(
+      archive_download.NetworkFailure(
+        error.ConnectionError(httpc_adaptive.describe_error(
+          httpc_adaptive.HostUnavailable(archive_request.host),
+          5000,
+        )),
+      ),
+    ),
+  )
+  should.equal(list.length(network_retry_test.requests()), 4)
+}
+
+pub fn tls_and_http_errors_do_not_exhaust_archive_host_admission_test() {
+  use #(failure, attempts) <- list.each([
+    #(archive_download.TlsFailure("unknown_ca"), 4),
+    #(archive_download.UnexpectedResponse(404), 5),
+    #(archive_download.UnexpectedResponse(500), 5),
+  ])
+  use <- network_retry_test.with_script([])
+  let assert Ok(archive_request) = request.to("https://archive.invalid/pkg")
+  let archive_request = request.set_body(archive_request, <<>>)
+  let client = fn(sent, _, _, _) {
+    network_retry_test.record_request(request.map(sent, fn(_) { "" }))
+    Error(failure)
+  }
+  list.each([1, 2, 3, 4], fn(_) {
+    should.equal(
+      archive_download.fetch_with(archive_request, 5000, 64, client),
+      Error(failure),
+    )
+    should.equal(httpc_adaptive.admit(archive_request.host), Ok(Nil))
+  })
+  should.equal(list.length(network_retry_test.requests()), attempts)
 }
 
 pub fn shutdown_connection_refusal_preserves_archive_diagnostic_test() {
