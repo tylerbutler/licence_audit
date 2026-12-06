@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Scoped exceptions accept emitted GitHub package identities.
-
-Advisory exceptions accept normalized GitHub `#subpath` fragments and full uppercase or mixed-case commit hashes. Commit matching ignores hexadecimal letter case while subpath matching remains case-sensitive, so each exception stays limited to the reviewed package directory."""

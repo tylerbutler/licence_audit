@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Mutable Hex metadata expires at the correct time.
-
-Licence reports refresh cached Hex metadata when its timestamp is in the future or its age reaches seven days. Immutable metadata and stale-cache fallback remain unchanged."""
