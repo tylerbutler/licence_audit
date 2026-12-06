@@ -157,6 +157,53 @@ fn assert_native_symlink(path: String) -> Nil
 @external(erlang, "notice_test_ffi", "windows_symlink_type")
 fn windows_symlink_type() -> Result(simplifile.FileType, simplifile.FileError)
 
+@external(erlang, "notice_ffi", "link_type")
+fn native_link_type(
+  path: String,
+) -> Result(simplifile.FileType, simplifile.FileError)
+
+@external(erlang, "notice_test_ffi", "returned_nonposix_errors")
+fn returned_nonposix_errors() -> List(
+  #(List(String), Result(simplifile.FileType, simplifile.FileError)),
+)
+
+@external(erlang, "notice_test_ffi", "assert_posix_errors_preserved")
+fn assert_posix_errors_preserved() -> Nil
+
+pub fn native_link_type_nul_path_returns_describable_error_test() {
+  // Exercise actual file:read_link_info/1, not the injected callback seam.
+  let assert Error(error) = native_link_type("invalid\u{0000}path")
+  should.equal(simplifile.describe_error(error), "Unknown error: badarg")
+  should.equal(error, simplifile.Unknown("badarg"))
+}
+
+pub fn native_link_type_returned_nonposix_errors_keep_details_test() {
+  list.each(returned_nonposix_errors(), fn(fixture) {
+    let assert Error(error) = fixture.1
+    let description = simplifile.describe_error(error)
+    let assert simplifile.Unknown(detail) = error
+    assert string.starts_with(description, "Unknown error: ")
+    list.each(fixture.0, fn(fragment) {
+      assert string.contains(detail, fragment)
+      assert string.contains(description, fragment)
+    })
+  })
+}
+
+pub fn native_link_type_preserves_all_posix_errors_test() {
+  assert_posix_errors_preserved()
+}
+
+pub fn native_link_type_reads_actual_files_and_directories_test() {
+  let root = fresh_dir("native_link_type")
+  let path = root <> "/LICENSE"
+  let assert Ok(_) = simplifile.write("licence", to: path)
+  should.equal(native_link_type(path), Ok(simplifile.File))
+  should.equal(native_link_type(root), Ok(simplifile.Directory))
+  should.equal(native_link_type(root <> "/missing"), Error(simplifile.Enoent))
+  let assert Ok(_) = simplifile.delete(root)
+}
+
 pub fn native_symlink_type_overrides_windows_regular_file_mode_test() {
   should.equal(windows_symlink_type(), Ok(simplifile.Symlink))
 }
