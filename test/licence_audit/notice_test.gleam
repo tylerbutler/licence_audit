@@ -162,6 +162,12 @@ fn native_link_type(
   path: String,
 ) -> Result(simplifile.FileType, simplifile.FileError)
 
+@external(erlang, "notice_test_ffi", "invalid_filename_link_type")
+fn invalid_filename_link_type() -> Result(
+  simplifile.FileType,
+  simplifile.FileError,
+)
+
 @external(erlang, "notice_test_ffi", "returned_nonposix_errors")
 fn returned_nonposix_errors() -> List(
   #(List(String), Result(simplifile.FileType, simplifile.FileError)),
@@ -170,9 +176,9 @@ fn returned_nonposix_errors() -> List(
 @external(erlang, "notice_test_ffi", "assert_posix_errors_preserved")
 fn assert_posix_errors_preserved() -> Nil
 
-pub fn native_link_type_nul_path_returns_describable_error_test() {
+pub fn native_link_type_invalid_filename_returns_describable_error_test() {
   // Exercise actual file:read_link_info/1, not the injected callback seam.
-  let assert Error(error) = native_link_type("invalid\u{0000}path")
+  let assert Error(error) = invalid_filename_link_type()
   should.equal(simplifile.describe_error(error), "Unknown error: badarg")
   should.equal(error, simplifile.Unknown("badarg"))
 }

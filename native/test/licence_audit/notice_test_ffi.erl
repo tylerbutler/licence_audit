@@ -1,6 +1,7 @@
 -module(notice_test_ffi).
 -export([with_unreadable_file/2, with_unreadable_directory/2,
          assert_native_symlink/1, windows_symlink_type/0,
+         invalid_filename_link_type/0,
          returned_nonposix_errors/0, assert_posix_errors_preserved/0]).
 -include_lib("kernel/include/file.hrl").
 
@@ -12,6 +13,10 @@ windows_symlink_type() ->
     notice_ffi:link_type(<<"unused">>, fun(_) ->
         {ok, #file_info{type = symlink, mode = 8#100644}}
     end).
+
+invalid_filename_link_type() ->
+    %% A reference is rejected with badarg before any OS filename lookup.
+    notice_ffi:link_type(make_ref()).
 
 returned_nonposix_errors() ->
     [{[<<"badarg">>], returned_error(badarg)},
