@@ -47,12 +47,14 @@ open_error(Reason) -> {connection_error, gleam@string:inspect(Reason)}.
 %% Gluegun renders Gun reasons as diagnostic strings. Keep the DNS reason
 %% structured until the archive adapter has classified the selected family.
 await_up(Connection, {milliseconds, Timeout}, Family) ->
-    try gun:await_up(Connection, Timeout) of
+    Monitor = erlang:monitor(process, Connection),
+    try network_ffi:await_up(Connection, Timeout, Monitor) of
         Result -> normalise_await_up(Result, Family)
     catch
         Class:Reason ->
             {error, {network_failure, {erlang_error,
                 gleam@string:inspect({Class, Reason})}}}
+    after erlang:demonitor(Monitor, [flush])
     end.
 
 normalise_await_up({error, {down, {shutdown, nxdomain}}}, ipv6) ->

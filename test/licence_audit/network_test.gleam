@@ -1,7 +1,7 @@
 import gleam/bit_array
 import gleam/http
 import gleam/http/request
-import gleam/http/response.{Response}
+import gleam/http/response.{type Response, Response}
 import gleam/int
 import gleam/list
 import gleam/option
@@ -256,6 +256,121 @@ pub fn timed_out_open_cannot_leave_replies_or_accept_a_late_result_test() {
 
 pub fn ca_preparation_failure_keeps_the_command_guardian_usable_test() {
   preparation_failure()
+}
+
+type EarlyExit {
+  Refused
+  TimedOut
+}
+
+@external(erlang, "network_test_ffi", "early_connection_error")
+fn early_connection_error(
+  exit: EarlyExit,
+) -> Result(Response(BitArray), httpc_adaptive.Error)
+
+@external(erlang, "network_test_ffi", "early_archive_error")
+fn early_archive_error(exit: EarlyExit) -> Result(Nil, archive_download.Error)
+
+@external(erlang, "network_test_ffi", "delayed_guardian_reply")
+fn delayed_guardian_reply() -> Result(Nil, archive_download.Error)
+
+@external(erlang, "network_test_ffi", "pending_down_waiter")
+fn pending_down_waiter() -> Nil
+
+pub fn guardian_reason_recovery_obeys_request_budget_and_drops_late_reply_test() {
+  should.equal(delayed_guardian_reply(), Error(archive_download.Timeout))
+}
+
+pub fn pending_guardian_waiter_is_released_by_original_connection_down_test() {
+  pending_down_waiter()
+}
+
+@external(erlang, "httpc_adaptive_ffi", "host_failures")
+fn host_failures(host: String) -> Int
+
+pub fn early_transport_exit_retries_and_counts_one_exhausted_operation_test() {
+  list.each([Refused, TimedOut], fn(exit) {
+    with_state(fn(state) {
+      network.with_command(fn() {
+        let assert Ok(req) = request.to("http://early.invalid/package")
+        let outcomes =
+          network.fetch([exit], string.inspect, fn(exit) {
+            httpc_adaptive.dispatch_retry_with(
+              req,
+              2,
+              fn(_) {
+                let _ = increment(state, "early_attempts")
+                early_connection_error(exit)
+              },
+              now_ms,
+              elapsed_ms,
+              fn(_) {
+                let _ = increment(state, "early_waits")
+                Nil
+              },
+            )
+          })
+        case exit {
+          Refused -> {
+            let assert [
+              Ok(Error(httpc_adaptive.ConnectionFailure(
+                httpc_adaptive.ConnectionRefused,
+                detail,
+              ))),
+            ] = outcomes
+            assert string.contains(detail, "econnrefused")
+          }
+          TimedOut ->
+            should.equal(outcomes, [Ok(Error(httpc_adaptive.ResponseTimeout))])
+        }
+        should.equal(count(state, "early_attempts"), 3)
+        should.equal(count(state, "early_waits"), 2)
+        should.equal(host_failures(req.host), 1)
+      })
+    })
+  })
+}
+
+pub fn early_archive_exit_preserves_refusal_and_timeout_types_test() {
+  network.with_command(fn() {
+    let outcomes =
+      network.fetch([Refused, TimedOut], string.inspect, early_archive_error)
+    let assert [
+      Ok(Error(archive_download.ConnectionFailure(
+        httpc_adaptive.ConnectionRefused,
+        detail,
+      ))),
+      Ok(Error(archive_download.Timeout)),
+    ] = outcomes
+    assert string.contains(detail, "econnrefused")
+  })
+}
+
+pub fn genuine_worker_failure_is_not_a_retryable_transport_exit_test() {
+  with_state(fn(state) {
+    network.with_command(fn() {
+      let assert Ok(req) = request.to("http://worker.invalid/package")
+      let outcomes =
+        network.fetch([req], fn(req) { req.host }, fn(req) {
+          httpc_adaptive.dispatch_retry_with(
+            req,
+            2,
+            fn(_) {
+              let _ = increment(state, "worker_attempts")
+              panic as "genuine worker failure"
+            },
+            now_ms,
+            elapsed_ms,
+            fn(_) { panic as "worker failure must not retry" },
+          )
+        })
+      let assert [Error(reason)] = outcomes
+      assert string.contains(reason, "Fetch for worker.invalid is incomplete")
+      assert string.contains(reason, "genuine worker failure")
+      should.equal(count(state, "worker_attempts"), 1)
+      should.equal(host_failures(req.host), 0)
+    })
+  })
 }
 
 type Interruption {

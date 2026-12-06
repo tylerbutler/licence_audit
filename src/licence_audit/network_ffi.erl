@@ -1,5 +1,5 @@
 -module(network_ffi).
--export([with_command/1, context/0, with_task/4, open/2,
+-export([with_command/1, context/0, with_task/4, open/2, await_up/3,
     gun_options/1, before_close/1, tls_resources/1, tls_scope/1,
     command_owner/0, state_get/2, state_put/2, state_put_new/2, state_take/2,
     shared_probe/2,
@@ -363,6 +363,48 @@ flush_open_reply(Reference) ->
     after 0 -> ok
     end.
 
+await_up(Connection, Timeout, Monitor) ->
+    Deadline = erlang:monotonic_time(millisecond) + Timeout,
+    case gun:await_up(Connection, Timeout, Monitor) of
+        {error, {down, noproc}} ->
+            connection_down(Connection, Deadline);
+        Result -> Result
+    end.
+
+connection_down(Connection, Deadline) ->
+    Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
+    case Remaining of
+        0 -> {error, timeout};
+        _ -> connection_down_before_deadline(Connection, Deadline)
+    end.
+
+connection_down_before_deadline(Connection, Deadline) ->
+    case erlang:get(?GUARDIAN) of
+        undefined -> {error, {down, noproc}};
+        Guardian ->
+            Reference = make_ref(),
+            Reply = erlang:alias(),
+            Monitor = erlang:monitor(process, Guardian),
+            Guardian ! {connection_down, self(), Reply, Reference, Connection},
+            try
+                Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
+                receive
+                    {Reference, Reason} ->
+                        case erlang:monotonic_time(millisecond) >= Deadline of
+                            true -> {error, timeout};
+                            false -> {error, {down, Reason}}
+                        end;
+                    {'DOWN', Monitor, process, Guardian, Reason} ->
+                        erlang:error({http_owner_stopped, Reason})
+                after Remaining -> {error, timeout}
+                end
+            after
+                erlang:unalias(Reply),
+                flush_open_reply(Reference),
+                erlang:demonitor(Monitor, [flush])
+            end
+    end.
+
 guard(Worker, WorkerMonitor, Stopping, Helpers, Connections, Cancelled) ->
     case Stopping andalso map_size(Helpers) =:= 0 andalso
         map_size(Connections) =:= 0 of
@@ -418,6 +460,17 @@ guard(Worker, WorkerMonitor, Stopping, Helpers, Connections, Cancelled) ->
                             Reply ! {Reference, close_ready},
                             guard(Worker, WorkerMonitor, Stopping, Helpers, Tracked, Cancelled)
                     end;
+                {connection_down, Worker, Reply, Reference, Connection} ->
+                    case erlang:get({connection_down, Connection}) of
+                        undefined ->
+                            case maps:find(Connection, Connections) of
+                                {ok, {_, Owner}} when is_reference(Owner) ->
+                                    erlang:put({down_waiter, Connection}, {Reply, Reference});
+                                _ -> Reply ! {Reference, noproc}
+                            end;
+                        {down, Reason} -> Reply ! {Reference, Reason}
+                    end,
+                    guard(Worker, WorkerMonitor, Stopping, Helpers, Connections, Cancelled);
                 {transport_event, Connection, Helper, Reference, Event} ->
                     Allowed = not Stopping andalso not maps:is_key(Reference, Cancelled)
                         andalso case maps:find(Helper, Helpers) of
@@ -506,6 +559,16 @@ guard(Worker, WorkerMonitor, Stopping, Helpers, Connections, Cancelled) ->
                         error ->
                             case maps:find(Pid, Connections) of
                                 {ok, {Monitor, _}} ->
+                                    case erlang:get({connection, Pid}) of
+                                        undefined -> ok;
+                                        _ ->
+                                            erlang:put({connection_down, Pid}, {down, Reason}),
+                                            case erlang:erase({down_waiter, Pid}) of
+                                                undefined -> ok;
+                                                {Reply, Reference} ->
+                                                    Reply ! {Reference, Reason}
+                                            end
+                                    end,
                                     check_tls_proof(Pid),
                                     check_actor_exit(Pid, Reason, Stopping,
                                         maps:get(Pid, Connections), Cancelled),

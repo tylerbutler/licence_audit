@@ -1,0 +1,7 @@
+package = "licence_audit"
+kind = "Fixed"
+body = '''
+#### Early connection refusals retain their cause.
+
+Requests preserve connection refusals that occur before the request worker starts waiting. The configured retry policy applies, and an exhausted request counts as one host failure instead of bypassing the host cutoff.
+'''
