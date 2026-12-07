@@ -1,0 +1,6 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Notices use less memory for dependency scopes.
+
+The `notices` command resolves each package scope before preparing its workers. Large manifests no longer copy the full scope map into every task; production and development assignments and output order stay unchanged."""
