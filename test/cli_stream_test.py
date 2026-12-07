@@ -1030,6 +1030,49 @@ class CliStreamTest(unittest.TestCase):
                         for line in progress:
                             self.assertEqual("\x1b[" in line, colored, line)
 
+    def test_audit_progress_counts_only_hex_packages_in_selected_scope(self):
+        fixture = self.json_fetch_fixture("empty")
+        manifest = self.project / "manifest.toml"
+        manifest.write_text(manifest.read_text().replace(
+            "packages = [",
+            'packages = [{ name = "dev_example", version = "1.0.0", '
+            f'source = "hex", outer_checksum = "{HEX_CHECKSUM}" }}, '
+            '{ name = "local_example", version = "1.0.0", '
+            'source = "local", path = "local" }, ',
+        ) + 'dev_example = "1.0.0"\nlocal_example = { path = "local" }\n')
+        for command in ("report", "check"):
+            for allowed, status in (("Apache-2.0", 0), ("MIT", 1)):
+                (self.project / "gleam.toml").write_text(
+                    'name = "stream_fixture"\n'
+                    '[dependencies]\nexample = "1.0.0"\n'
+                    '[dev-dependencies]\ndev_example = "1.0.0"\n'
+                    'local_example = { path = "local" }\n'
+                    f'[tools.licence_audit]\nallow = ["{allowed}"]\n'
+                )
+                for scope, count in (("prod", 1), ("all", 2)):
+                    with self.subTest(command=command, allowed=allowed, scope=scope):
+                        arguments = (command, "--no-cache", f"--scope={scope}")
+                        result = self.run_cli(*arguments, fixture=fixture)
+                        quiet = self.run_cli(*arguments, "--quiet", fixture=fixture)
+                        expected_status = status if command == "check" else 0
+                        self.assertEqual(
+                            result.returncode, expected_status,
+                            result.stdout + result.stderr,
+                        )
+                        self.assertEqual(quiet.returncode, expected_status, quiet.stderr)
+                        self.assertEqual(result.stdout, quiet.stdout)
+                        self.assertEqual(quiet.stderr, "")
+                        counts = [
+                            line for line in result.stderr.splitlines()
+                            if "Checking Hex package metadata" in line
+                        ]
+                        self.assertEqual(counts, [
+                            f"INFO  | {command} | Checking Hex package metadata | packages={count}"
+                        ])
+                        self.assertIn("example", result.stdout)
+                        self.assertEqual("dev_example" in result.stdout, scope == "all")
+                        self.assertNotIn("Checking Hex package metadata", result.stdout)
+
     def test_deferred_diagnostics_respect_color_mode(self):
         (self.project / "manifest.toml").write_text("packages = []\n")
         blocker = self.project / "cache"
