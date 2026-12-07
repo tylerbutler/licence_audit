@@ -253,27 +253,39 @@ fn package_metadata_decoder() -> decode.Decoder(PackageMetadata) {
   use upstream_licences <- decode.optional_field(
     "licenses",
     [],
-    decode.list(of: decode.string),
+    decode.map(
+      decode.optional(decode.list(of: decode.string)),
+      option.unwrap(_, []),
+    ),
   )
   use licences <- decode.optional_field(
     "licences",
     [],
-    decode.list(of: decode.string),
+    decode.map(
+      decode.optional(decode.list(of: decode.string)),
+      option.unwrap(_, []),
+    ),
   )
   use description <- decode.optional_field(
     "description",
     None,
-    decode.map(decode.string, Some),
+    decode.optional(decode.string),
   )
   use links <- decode.optional_field(
     "links",
     dict.new(),
-    decode.dict(decode.string, decode.string),
+    decode.map(
+      decode.optional(decode.dict(decode.string, decode.string)),
+      option.unwrap(_, dict.new()),
+    ),
   )
   use maintainers <- decode.optional_field(
     "maintainers",
     [],
-    decode.list(decode.string),
+    decode.map(
+      decode.optional(decode.list(decode.string)),
+      option.unwrap(_, []),
+    ),
   )
 
   let licences = case upstream_licences {

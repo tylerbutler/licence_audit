@@ -58,6 +58,50 @@ pub fn decode_package_response_publisher_none_when_unavailable_test() {
   should.equal(metadata.publisher, None)
 }
 
+pub fn decode_package_nullable_metadata_matches_missing_fields_test() -> Nil {
+  use field <- list.each([
+    "licenses", "licences", "description", "links", "maintainers",
+  ])
+  should.equal(
+    hex.decode_package("{\"meta\":{\"" <> field <> "\":null}}"),
+    hex.decode_package("{\"meta\":{}}"),
+  )
+}
+
+pub fn decode_package_null_metadata_preserves_licence_and_publisher_fallbacks_test() -> Nil {
+  should.equal(
+    hex.decode_package(
+      "{\"meta\":{\"licenses\":null,\"licences\":[\"MIT\"],\"description\":null,\"links\":null,\"maintainers\":null},\"owners\":[{\"username\":\"alice\"}]}",
+    ),
+    Ok(hex.PackageMetadata(
+      licences: ["MIT"],
+      description: None,
+      links: [],
+      publisher: Some("alice"),
+    )),
+  )
+}
+
+pub fn decode_package_rejects_malformed_nonnull_metadata_test() -> Nil {
+  use fields <- list.each([
+    "\"licenses\":\"MIT\"",
+    "\"licences\":[null]",
+    "\"description\":42",
+    "\"links\":{\"Repository\":null}",
+    "\"maintainers\":[42]",
+  ])
+  let assert Error(hex.InvalidMetadata(_)) =
+    hex.decode_package("{\"meta\":{" <> fields <> "}}")
+  Nil
+}
+
+pub fn decode_package_keeps_required_owner_usernames_strict_test() -> Nil {
+  use owner <- list.each(["{}", "{\"username\":null}", "{\"username\":42}"])
+  let assert Error(hex.InvalidMetadata(_)) =
+    hex.decode_package("{\"owners\":[" <> owner <> "]}")
+  Nil
+}
+
 pub fn decode_archive_metadata_uses_immutable_fields_test() {
   let assert Ok(contents) =
     simplifile.read_bits("test/fixtures/sbom_metadata/hex/metadata.config")

@@ -333,7 +333,10 @@ fn batch_results_decoder() -> decode.Decoder(List(BatchResult)) {
   use results <- decode.optional_field(
     "results",
     [],
-    decode.list(of: batch_entry_decoder()),
+    decode.map(
+      decode.optional(decode.list(of: batch_entry_decoder())),
+      option.unwrap(_, []),
+    ),
   )
   decode.success(results)
 }
@@ -342,12 +345,15 @@ fn batch_entry_decoder() -> decode.Decoder(BatchResult) {
   use vulns <- decode.optional_field(
     "vulns",
     [],
-    decode.list(of: vuln_id_decoder()),
+    decode.map(
+      decode.optional(decode.list(of: vuln_id_decoder())),
+      option.unwrap(_, []),
+    ),
   )
   use next_page_token <- decode.optional_field(
     "next_page_token",
     None,
-    decode.map(decode.string, Some),
+    decode.optional(decode.string),
   )
   decode.success(BatchResult(vuln_ids: vulns, next_page_token:))
 }
@@ -448,24 +454,44 @@ fn vulnerability_decoder(fallback_id: String) -> decode.Decoder(Vulnerability) {
   use aliases <- decode.optional_field(
     "aliases",
     [],
-    decode.list(decode.string),
+    decode.map(
+      decode.optional(decode.list(decode.string)),
+      option.unwrap(_, []),
+    ),
   )
-  use summary <- decode.optional_field("summary", "", decode.string)
-  use details <- decode.optional_field("details", "", decode.string)
+  use summary <- decode.optional_field(
+    "summary",
+    "",
+    decode.map(decode.optional(decode.string), option.unwrap(_, "")),
+  )
+  use details <- decode.optional_field(
+    "details",
+    "",
+    decode.map(decode.optional(decode.string), option.unwrap(_, "")),
+  )
   use database_severity <- decode.optional_field(
     "database_specific",
     UnknownSeverity,
-    database_specific_severity_decoder(),
+    decode.map(
+      decode.optional(database_specific_severity_decoder()),
+      option.unwrap(_, UnknownSeverity),
+    ),
   )
   use scores <- decode.optional_field(
     "severity",
     [],
-    decode.list(of: score_decoder()),
+    decode.map(
+      decode.optional(decode.list(of: score_decoder())),
+      option.unwrap(_, []),
+    ),
   )
   use affected <- decode.optional_field(
     "affected",
     [],
-    decode.list(affected_package_decoder()),
+    decode.map(
+      decode.optional(decode.list(affected_package_decoder())),
+      option.unwrap(_, []),
+    ),
   )
 
   let resolved_summary = case summary {
@@ -499,21 +525,35 @@ fn affected_package_decoder() -> decode.Decoder(AffectedPackage) {
   use versions <- decode.optional_field(
     "versions",
     [],
-    decode.list(decode.string),
+    decode.map(
+      decode.optional(decode.list(decode.string)),
+      option.unwrap(_, []),
+    ),
   )
   use ranges <- decode.optional_field(
     "ranges",
     [],
-    decode.list({
-      use kind <- decode.field("type", decode.string)
-      use events <- decode.field("events", decode.list(range_event_decoder()))
-      decode.success(AffectedRange(kind:, events:))
-    }),
+    decode.map(
+      decode.optional(
+        decode.list({
+          use kind <- decode.field("type", decode.string)
+          use events <- decode.field(
+            "events",
+            decode.list(range_event_decoder()),
+          )
+          decode.success(AffectedRange(kind:, events:))
+        }),
+      ),
+      option.unwrap(_, []),
+    ),
   )
   use scores <- decode.optional_field(
     "severity",
     [],
-    decode.list(score_decoder()),
+    decode.map(
+      decode.optional(decode.list(score_decoder())),
+      option.unwrap(_, []),
+    ),
   )
   decode.success(AffectedPackage(
     purl: package.0,
@@ -681,7 +721,11 @@ fn range_contains(range: AffectedRange, version: String) -> Bool {
 }
 
 fn database_specific_severity_decoder() -> decode.Decoder(Severity) {
-  use raw <- decode.optional_field("severity", "", decode.string)
+  use raw <- decode.optional_field(
+    "severity",
+    "",
+    decode.map(decode.optional(decode.string), option.unwrap(_, "")),
+  )
   decode.success(parse_severity_label(raw))
 }
 

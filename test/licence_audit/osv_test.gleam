@@ -287,6 +287,49 @@ pub fn batch_response_zips_with_input_purls_test() {
   should.equal(third.vuln_ids, [])
 }
 
+pub fn batch_nullable_fields_match_missing_defaults_test() -> Nil {
+  use entry <- list.each([
+    "{}",
+    "{\"vulns\":null}",
+    "{\"next_page_token\":null}",
+    "{\"vulns\":[{\"id\":\"OSV-1\"}],\"next_page_token\":null}",
+  ])
+  let expected = case string.contains(entry, "OSV-1") {
+    True -> ["OSV-1"]
+    False -> []
+  }
+  should.equal(
+    osv.query_batch(["pkg:hex/example@1"], fn(_) {
+      Ok(Response(200, [], "{\"results\":[" <> entry <> "]}"))
+    }),
+    Ok([osv.BatchEntry("pkg:hex/example@1", expected)]),
+  )
+}
+
+pub fn batch_null_results_still_rejects_incomplete_coverage_test() -> Nil {
+  let assert Error(osv.InvalidResponse(message)) =
+    osv.query_batch(["pkg:hex/example@1"], fn(_) {
+      Ok(Response(200, [], "{\"results\":null}"))
+    })
+  assert string.contains(message, "length (0)")
+}
+
+pub fn batch_rejects_malformed_values_and_required_ids_test() -> Nil {
+  use entry <- list.each([
+    "{\"vulns\":{}}",
+    "{\"vulns\":[null]}",
+    "{\"vulns\":[{}]}",
+    "{\"vulns\":[{\"id\":null}]}",
+    "{\"vulns\":[{\"id\":42}]}",
+    "{\"next_page_token\":42}",
+  ])
+  let assert Error(osv.InvalidResponse(_)) =
+    osv.query_batch(["pkg:hex/example@1"], fn(_) {
+      Ok(Response(200, [], "{\"results\":[" <> entry <> "]}"))
+    })
+  Nil
+}
+
 pub fn batch_response_follows_next_page_token_for_truncated_result_test() {
   let purls = ["pkg:hex/affected@1.0.0"]
 
@@ -439,6 +482,74 @@ pub fn decode_vuln_response_falls_back_to_details_for_summary_test() {
   // database_specific absent, so severity is calculated from the CVSS vector.
   should.equal(vuln.severity, osv.Low)
   assert string.contains(vuln.summary, "Memory corruption")
+}
+
+pub fn decode_vuln_nullable_fields_match_missing_defaults_test() -> Nil {
+  use fields <- list.each([
+    "\"aliases\":null",
+    "\"summary\":null",
+    "\"details\":null",
+    "\"severity\":null",
+    "\"database_specific\":null",
+    "\"database_specific\":{\"severity\":null}",
+    "\"affected\":null",
+    "\"aliases\":null,\"summary\":null,\"details\":null,\"severity\":null,\"database_specific\":null,\"affected\":null",
+  ])
+  should.equal(
+    osv.decode_vuln_body("{" <> fields <> "}", "OSV-requested"),
+    osv.decode_vuln_body("{}", "OSV-requested"),
+  )
+}
+
+pub fn decode_vuln_null_summary_uses_details_and_null_database_uses_scores_test() -> Nil {
+  let assert Ok(vuln) =
+    osv.decode_vuln_body(
+      "{\"summary\":null,\"details\":\"Advisory details\",\"database_specific\":null,\"severity\":[{\"type\":\"CVSS_V3\",\"score\":\"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\"}]}",
+      "OSV-requested",
+    )
+  should.equal(vuln.summary, "Advisory details")
+  should.equal(vuln.severity, osv.Critical)
+}
+
+pub fn decode_vuln_nullable_affected_lists_match_missing_defaults_test() -> Nil {
+  use field <- list.each(["versions", "ranges", "severity"])
+  should.equal(
+    osv.decode_vuln_body(
+      "{\"affected\":[{\"package\":{\"purl\":\"pkg:hex/example\"},\""
+        <> field
+        <> "\":null}]}",
+      "OSV-requested",
+    ),
+    osv.decode_vuln_body(
+      "{\"affected\":[{\"package\":{\"purl\":\"pkg:hex/example\"}}]}",
+      "OSV-requested",
+    ),
+  )
+}
+
+pub fn decode_vuln_rejects_malformed_nonnull_fields_and_null_id_test() -> Nil {
+  use fields <- list.each([
+    "\"id\":null",
+    "\"aliases\":\"CVE-1\"",
+    "\"aliases\":[null]",
+    "\"summary\":42",
+    "\"details\":[]",
+    "\"severity\":{}",
+    "\"severity\":[null]",
+    "\"severity\":[{\"type\":null}]",
+    "\"severity\":[{\"score\":null}]",
+    "\"database_specific\":[]",
+    "\"database_specific\":{\"severity\":42}",
+    "\"affected\":{}",
+    "\"affected\":[null]",
+    "\"affected\":[{\"versions\":[null]}]",
+    "\"affected\":[{\"ranges\":[{\"type\":null,\"events\":[]}]}]",
+    "\"affected\":[{\"ranges\":[{\"type\":\"SEMVER\",\"events\":null}]}]",
+    "\"affected\":[{\"severity\":[{\"score\":42}]}]",
+  ])
+  let assert Error(osv.InvalidResponse(_)) =
+    osv.decode_vuln_body("{" <> fields <> "}", "OSV-requested")
+  Nil
 }
 
 pub fn decode_vuln_response_uses_score_type_for_bare_cvss_v2_vector_test() {
