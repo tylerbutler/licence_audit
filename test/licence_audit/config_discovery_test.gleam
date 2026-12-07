@@ -227,6 +227,7 @@ pub fn vulnerability_commands_reject_invalid_explicit_config_before_clients_test
   )
   let assert Ok(_) = simplifile.delete(path)
   let assert Ok(_) = simplifile.delete(project_root)
+  Nil
 }
 
 pub fn config_and_ignore_config_are_rejected_before_reads_test() -> Nil {
