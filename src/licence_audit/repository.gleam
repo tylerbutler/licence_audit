@@ -296,6 +296,7 @@ fn commit_decoder(provider: Provider) -> decode.Decoder(String) {
 /// Build the request that downloads the gzip-compressed tar archive of `repo`
 /// at an immutable `commit`.
 pub fn archive_request(repo: Repository, commit: String) -> Request(BitArray) {
+  let commit = uri.percent_encode(commit)
   case repo.provider {
     GitHub ->
       archive_bits_request(

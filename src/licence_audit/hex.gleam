@@ -68,7 +68,7 @@ pub fn fetch_publication(
   client: fn(Request(String)) -> Result(Response(String), Error),
 ) -> Result(Publication, Error) {
   let req =
-    package_request(uri.percent_encode(name))
+    package_request(name)
     |> request.set_path(
       "/api/packages/"
       <> uri.percent_encode(name)
@@ -189,7 +189,7 @@ fn package_request(name: String) -> Request(String) {
     scheme: Https,
     host: "hex.pm",
     port: None,
-    path: "/api/packages/" <> name,
+    path: "/api/packages/" <> uri.percent_encode(name),
     query: None,
   )
 }

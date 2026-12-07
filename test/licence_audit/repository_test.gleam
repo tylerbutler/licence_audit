@@ -1,4 +1,6 @@
+import gleam/http/request
 import gleam/list
+import gleam/uri
 import gleeunit/should
 import licence_audit/repository
 
@@ -238,5 +240,39 @@ pub fn archive_request_targets_provider_download_test() {
   should.equal(
     repository.archive_request(codeberg, "sha").path,
     "/o/r/archive/sha.tar.gz",
+  )
+}
+
+pub fn archive_requests_encode_literal_commits_once_test() -> Nil {
+  use #(commit, encoded) <- list.each([
+    #("sha", "sha"),
+    #("commit/with space?#%", "commit%2Fwith%20space%3F%23%25"),
+    #("commit%2Fsha", "commit%252Fsha"),
+    #("commit-\u{E9}", "commit-%C3%A9"),
+  ])
+  use #(provider, owner, host, path) <- list.each([
+    #(repository.GitHub, "o", "codeload.github.com", "/o/r/tar.gz/" <> encoded),
+    #(
+      repository.GitLab,
+      "o/sub",
+      "gitlab.com",
+      "/o/sub/r/-/archive/" <> encoded <> "/r-" <> encoded <> ".tar.gz",
+    ),
+    #(
+      repository.Codeberg,
+      "o",
+      "codeberg.org",
+      "/o/r/archive/" <> encoded <> ".tar.gz",
+    ),
+  ])
+  let req =
+    repository.archive_request(
+      repository.Repository(provider, owner, "r"),
+      commit,
+    )
+  should.equal(req.path, path)
+  should.equal(
+    req |> request.to_uri |> uri.to_string,
+    "https://" <> host <> path,
   )
 }
