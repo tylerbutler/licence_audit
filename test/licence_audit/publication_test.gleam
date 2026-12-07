@@ -741,7 +741,7 @@ pub fn local_repository_links_preserve_publication_identity_and_source_test() ->
           "group/subgroup",
           "https://gitlab.com/group/subgroup/widget",
         ),
-        #("bitbucket", "example", "https://bitbucket.com/example/widget"),
+        #("bitbucket", "example", "https://bitbucket.org/example/widget"),
         #("sourcehut", "example", "https://git.sr.ht/~example/widget"),
       ],
       fn(provider) {
