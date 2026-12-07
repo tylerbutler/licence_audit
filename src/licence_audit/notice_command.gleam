@@ -124,7 +124,7 @@ fn run_selected(
     metadata_for_entry(entry, project_root, metadata_cache, clients)
   }
   let #(packages, metadata_warning) =
-    notice.packages_from_entries(selected, scopes, metadata_for)
+    notice.packages_from_entries_with(selected, scopes, metadata_for)
   let reporter =
     apply_cache_warning(
       reporter,
@@ -170,7 +170,12 @@ fn apply_cache_warning(
 }
 
 fn build_entries(
-  packages: List(notice.NoticePackage),
+  packages: List(
+    #(
+      notice.NoticePackage,
+      Option(Result(List(notice.NoticeFile), notice.Error)),
+    ),
+  ),
   project_root: String,
   manifest_path: String,
   output: Option(String),
@@ -179,7 +184,8 @@ fn build_entries(
   reporter: progress.Reporter,
 ) -> #(Result(String, error.Error), progress.Reporter) {
   let reporter =
-    list.fold(packages, reporter, fn(reporter, package) {
+    list.fold(packages, reporter, fn(reporter, input) {
+      let package = input.0
       progress.detail(
         reporter,
         "Fetching "
@@ -224,7 +230,12 @@ fn build_entries(
 }
 
 fn resolve_entries(
-  packages: List(notice.NoticePackage),
+  packages: List(
+    #(
+      notice.NoticePackage,
+      Option(Result(List(notice.NoticeFile), notice.Error)),
+    ),
+  ),
   project_root: String,
   source_cache: notice_cache.Cache,
   clients: notice.Clients,
@@ -232,19 +243,21 @@ fn resolve_entries(
   let outcomes =
     network.fetch(
       packages,
-      fn(package) { package.name <> "@" <> package.version },
-      fn(package) {
-        notice_resolve.resolve(
+      fn(input) { input.0.name <> "@" <> input.0.version },
+      fn(input) {
+        let #(package, source) = input
+        notice_resolve.resolve_with_source(
           source_cache,
           package_for_source_read(package, project_root),
           clients,
+          source,
         )
       },
     )
   let #(entries, warnings) =
     list.fold(list.zip(packages, outcomes), #(Ok(#([], [])), []), fn(acc, pair) {
       let #(collected, warnings) = acc
-      let #(package, outcome) = pair
+      let #(#(package, _source), outcome) = pair
       let #(resolved, cache_warning) = case outcome {
         Ok(resolved) -> resolved
         Error(reason) -> #(
@@ -307,9 +320,18 @@ fn metadata_for_entry(
   project_root: String,
   metadata_cache: cache.Cache,
   clients: notice.Clients,
-) -> #(Result(hex.PackageMetadata, notice.Error), Option(String)) {
+) -> #(
+  Result(
+    #(
+      hex.PackageMetadata,
+      Option(Result(List(notice.NoticeFile), notice.Error)),
+    ),
+    notice.Error,
+  ),
+  Option(String),
+) {
   case entry.provenance {
-    manifest.HexProvenance(checksum, _) -> {
+    manifest.HexProvenance(_, _) -> {
       use key <- cache_dir.try_with_warning(#(
         manifest.immutable_metadata_key(entry)
           |> result.replace_error(notice.MetadataFailed(
@@ -318,13 +340,8 @@ fn metadata_for_entry(
           )),
         None,
       ))
-      cache.fetch_immutable(metadata_cache, key, fn() {
-        notice.hex_metadata_from_locked_source(
-          entry.name,
-          entry.version,
-          checksum,
-          clients.fetch_hex_tarball,
-        )
+      cache.fetch_immutable_with(metadata_cache, key, fn() {
+        notice.locked_metadata_and_notices(entry, clients)
       })
     }
     manifest.GitProvenance(_, _, _) -> {
@@ -337,18 +354,18 @@ fn metadata_for_entry(
         None,
       ))
       // Missing Git declarations are allowed here, unlike reproducible SBOMs.
-      cache.fetch_immutable(metadata_cache, "notices:" <> key, fn() {
-        notice.git_metadata_from_locked_source(entry, clients)
+      cache.fetch_immutable_with(metadata_cache, "notices:" <> key, fn() {
+        notice.locked_metadata_and_notices(entry, clients)
       })
     }
     manifest.PathProvenance(dependency_path) -> #(
       case read_path_metadata(path.resolve(project_root, dependency_path)) {
-        Ok(metadata) -> Ok(metadata)
-        Error(_) -> Ok(hex.licences_only([]))
+        Ok(metadata) -> Ok(#(metadata, None))
+        Error(_) -> Ok(#(hex.licences_only([]), None))
       },
       None,
     )
-    manifest.UnknownProvenance(_) -> #(Ok(hex.licences_only([])), None)
+    manifest.UnknownProvenance(_) -> #(Ok(#(hex.licences_only([]), None)), None)
   }
 }
 

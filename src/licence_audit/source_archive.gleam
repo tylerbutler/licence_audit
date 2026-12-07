@@ -18,6 +18,9 @@ pub type ArchiveFile {
   ArchiveFile(path: String, contents: BitArray)
 }
 
+@external(erlang, "source_archive_ffi", "prepare_tar")
+fn prepare_tar_raw(data: BitArray, limit: Int) -> Result(BitArray, ArchiveError)
+
 @external(erlang, "source_archive_ffi", "extract_tar")
 fn extract_tar_raw(
   data: BitArray,
@@ -51,6 +54,12 @@ fn extract_root_file_tar_gz_raw(
   limit: Int,
 ) -> Result(BitArray, ArchiveError)
 
+/// Prepare bounded plain tar bytes once for multiple readers, inflating gzip
+/// when needed. Readers still validate entries; no file contents are extracted.
+pub fn prepare_tar(data: BitArray) -> Result(BitArray, ArchiveError) {
+  prepare_tar_raw(data, max_decompressed_bytes)
+}
+
 pub fn extract_root_file_tar_gz(
   data: BitArray,
   filename: String,
@@ -68,6 +77,16 @@ pub fn extract_tar_gz(
 ) -> Result(List(ArchiveFile), ArchiveError) {
   use files <- result.try(extract_tar_gz_raw(data, max_decompressed_bytes))
   Ok(files_to_archive_files(files))
+}
+
+/// Select archive members from the full regular-file inventory before loading
+/// their contents. Each selected pair contains the member and its output path.
+pub fn extract_tar_selected(
+  data: BitArray,
+  select: fn(List(String)) -> List(#(String, String)),
+) -> Result(List(ArchiveFile), ArchiveError) {
+  extract_tar_selected_raw(data, select, max_decompressed_bytes)
+  |> result.map(files_to_archive_files)
 }
 
 /// Select archive members from the full regular-file inventory before loading

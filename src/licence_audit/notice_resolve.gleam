@@ -63,6 +63,17 @@ pub fn resolve(
   package: notice.NoticePackage,
   clients: notice.Clients,
 ) -> #(Result(Resolution, notice.Error), Option(String)) {
+  resolve_with_source(cache, package, clients, None)
+}
+
+/// Reuse candidates extracted during locked metadata loading. Cache hits still
+/// take priority, including when the deferred source extraction failed.
+pub fn resolve_with_source(
+  cache: notice_cache.Cache,
+  package: notice.NoticePackage,
+  clients: notice.Clients,
+  source: Option(Result(List(notice.NoticeFile), notice.Error)),
+) -> #(Result(Resolution, notice.Error), Option(String)) {
   case final_key(package) {
     Ok(key) -> {
       use cached <- cache_dir.with_warning(cached_final_files(
@@ -80,6 +91,7 @@ pub fn resolve(
             cache,
             package,
             clients,
+            source,
           ))
           let warning = case resolution.outcome, resolution.warnings {
             // Only freeze the final per-package result when resolution was
@@ -96,7 +108,7 @@ pub fn resolve(
         }
       }
     }
-    Error(_) -> resolve_fresh(cache, package, clients)
+    Error(_) -> resolve_fresh(cache, package, clients, source)
   }
 }
 
@@ -235,11 +247,13 @@ fn resolve_fresh(
   cache: notice_cache.Cache,
   package: notice.NoticePackage,
   clients: notice.Clients,
+  source: Option(Result(List(notice.NoticeFile), notice.Error)),
 ) -> #(Result(Resolution, notice.Error), Option(String)) {
   use source_notices <- cache_dir.try_with_warning(read_source_notices(
     cache,
     package,
     clients,
+    source,
   ))
 
   case notice.has_licence_file(source_notices) {
@@ -255,6 +269,7 @@ fn read_source_notices(
   cache: notice_cache.Cache,
   package: notice.NoticePackage,
   clients: notice.Clients,
+  source: Option(Result(List(notice.NoticeFile), notice.Error)),
 ) -> #(Result(List(notice.NoticeFile), notice.Error), Option(String)) {
   case source_key(package) {
     Ok(key) -> {
@@ -263,22 +278,26 @@ fn read_source_notices(
         Ok(files) -> #(Ok(files), None)
         Error(_) -> {
           use files <- cache_dir.try_with_warning(#(
-            read_source_notices_live(package, clients),
+            read_source_notices_live(package, clients, source),
             None,
           ))
           #(Ok(files), notice_cache.put_files(cache, key, files))
         }
       }
     }
-    Error(_) -> #(read_source_notices_live(package, clients), None)
+    Error(_) -> #(read_source_notices_live(package, clients, source), None)
   }
 }
 
 fn read_source_notices_live(
   package: notice.NoticePackage,
   clients: notice.Clients,
+  source: Option(Result(List(notice.NoticeFile), notice.Error)),
 ) -> Result(List(notice.NoticeFile), notice.Error) {
-  notice.read_source_notices(package, clients)
+  case source {
+    Some(files) -> files
+    None -> notice.read_source_notices(package, clients)
+  }
 }
 
 fn fallback(

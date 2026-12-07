@@ -72,6 +72,39 @@ fn checksum_of(bytes: BitArray) -> String {
   checksum
 }
 
+pub fn cached_materials_take_priority_over_deferred_source_error_test() {
+  let bytes = read_bytes("hex.tar")
+  let package =
+    hex_package("deferred-error-cache", checksum_of(bytes), ["MIT"], [])
+  let cache =
+    notice_cache.open(
+      notice_cache.Enabled(Some(fresh_cache_path("deferred-error-cache"))),
+    )
+  let expected =
+    notice_resolve.resolve(
+      cache,
+      package,
+      clients(
+        fn(_, _) { Ok(bytes) },
+        panic_git,
+        panic_resolve,
+        panic_archive,
+        panic_spdx,
+      ),
+    )
+  let assert #(Ok(_), None) = expected
+  should.equal(
+    notice_resolve.resolve_with_source(
+      cache,
+      package,
+      clients(panic_hex, panic_git, panic_resolve, panic_archive, panic_spdx),
+      Some(Error(notice.ArchiveFailed(package.name, "deferred failure"))),
+    ),
+    expected,
+  )
+  let assert None = notice_cache.close(cache)
+}
+
 fn hex_package(
   name: String,
   checksum: String,
