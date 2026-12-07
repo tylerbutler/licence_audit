@@ -399,6 +399,38 @@ pub fn injected_http_success_fetches_hex_package_url_and_decodes_metadata_test()
   should.equal(metadata.licences, ["Apache-2.0", "MIT"])
 }
 
+pub fn package_requests_encode_literal_names_once_test() -> Nil {
+  use #(name, encoded) <- list.each([
+    #("gleam_stdlib", "gleam_stdlib"),
+    #("pkg/with space?#%", "pkg%2Fwith%20space%3F%23%25"),
+    #("pkg%2Fname", "pkg%252Fname"),
+    #("caf\u{E9}", "caf%C3%A9"),
+  ])
+  should.equal(
+    hex.fetch_package_metadata(name, fn(req) {
+      should.equal(req.path, "/api/packages/" <> encoded)
+      should.equal(
+        req |> request.to_uri |> uri.to_string,
+        "https://hex.pm/api/packages/" <> encoded,
+      )
+      Ok(Response(404, [], ""))
+    }),
+    Error(hex.NotFound),
+  )
+  should.equal(
+    hex.fetch_publication(name, "1.2.3+build/1?#%", fn(req) {
+      should.equal(
+        req |> request.to_uri |> uri.to_string,
+        "https://hex.pm/api/packages/"
+          <> encoded
+          <> "/releases/1.2.3+build%2F1%3F%23%25",
+      )
+      Ok(Response(404, [], ""))
+    }),
+    Ok(hex.Unpublished),
+  )
+}
+
 pub fn http_404_maps_to_not_found_test() {
   let client = fn(_req) { Ok(Response(status: 404, headers: [], body: "")) }
 

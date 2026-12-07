@@ -19,6 +19,21 @@ fn read_fixture(name: String) -> String {
   contents
 }
 
+pub fn advisory_requests_encode_literal_ids_once_test() -> Nil {
+  use #(id, encoded) <- list.each([
+    #("GHSA-aaaa-bbbb-cccc", "GHSA-aaaa-bbbb-cccc"),
+    #("OSV/with space?#%", "OSV%2Fwith%20space%3F%23%25"),
+    #("OSV%2Fid", "OSV%252Fid"),
+    #("OSV-\u{E9}", "OSV-%C3%A9"),
+  ])
+  let req = osv.vuln_request(id)
+  should.equal(req.path, "/v1/vulns/" <> encoded)
+  should.equal(
+    req |> request.to_uri |> uri.to_string,
+    "https://api.osv.dev/v1/vulns/" <> encoded,
+  )
+}
+
 fn sent_purls(req: request.Request(String)) -> List(String) {
   let decoder = {
     use queries <- decode.field(

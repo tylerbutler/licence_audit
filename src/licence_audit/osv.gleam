@@ -211,7 +211,8 @@ fn batch_request(body: String) -> Request(String) {
   )
 }
 
-fn vuln_request(id: String) -> Request(String) {
+/// Build the advisory request from a literal OSV vulnerability ID.
+pub fn vuln_request(id: String) -> Request(String) {
   Request(
     method: Get,
     headers: [],
@@ -219,7 +220,7 @@ fn vuln_request(id: String) -> Request(String) {
     scheme: Https,
     host: osv_host,
     port: None,
-    path: "/v1/vulns/" <> id,
+    path: "/v1/vulns/" <> uri.percent_encode(id),
     query: None,
   )
 }

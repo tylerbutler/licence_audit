@@ -4,6 +4,7 @@ import gleam/http/request
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import gleam/uri
 import gleeunit/should
 import licence_audit/hex
 import licence_audit/httpc_adaptive_test
@@ -16,6 +17,25 @@ import licence_audit/spdx
 import simplifile
 
 const archive_fixture_dir = "test/fixtures/notices/archive_fixture"
+
+pub fn hex_tarball_requests_encode_literal_name_and_version_once_test() -> Nil {
+  use #(name, version, path) <- list.each([
+    #("gleam_stdlib", "1.0.0", "/tarballs/gleam_stdlib-1.0.0.tar"),
+    #(
+      "pkg/with space?#%",
+      "1.0.0+build/1?#%",
+      "/tarballs/pkg%2Fwith%20space%3F%23%25-1.0.0+build%2F1%3F%23%25.tar",
+    ),
+    #("pkg%2Fname", "1%2F2", "/tarballs/pkg%252Fname-1%252F2.tar"),
+    #("caf\u{E9}", "1+\u{E9}", "/tarballs/caf%C3%A9-1+%C3%A9.tar"),
+  ])
+  let req = notice.hex_tarball_request(name, version)
+  should.equal(req.path, path)
+  should.equal(
+    req |> request.to_uri |> uri.to_string,
+    "https://repo.hex.pm" <> path,
+  )
+}
 
 pub fn git_notices_select_only_package_local_files_test() {
   source_archive_test.with_beryl_archive(fn(bytes) {

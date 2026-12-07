@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
+import gleam/uri
 import licence_audit/archive_download
 import licence_audit/cache_dir
 import licence_audit/config
@@ -1060,7 +1061,8 @@ pub fn fetch_tarball(
   })
 }
 
-fn hex_tarball_request(name: String, version: String) -> Request(BitArray) {
+/// Build the tarball request from a literal Hex package name and version.
+pub fn hex_tarball_request(name: String, version: String) -> Request(BitArray) {
   Request(
     method: Get,
     headers: [],
@@ -1068,7 +1070,11 @@ fn hex_tarball_request(name: String, version: String) -> Request(BitArray) {
     scheme: Https,
     host: "repo.hex.pm",
     port: None,
-    path: "/tarballs/" <> name <> "-" <> version <> ".tar",
+    path: "/tarballs/"
+      <> uri.percent_encode(name)
+      <> "-"
+      <> uri.percent_encode(version)
+      <> ".tar",
     query: None,
   )
 }
