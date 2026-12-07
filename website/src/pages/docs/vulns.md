@@ -85,6 +85,10 @@ not mean that a vulnerability has been fixed.
 Use `--config=other.toml` to select another configuration file, or
 `--ignore-config` to ignore configuration. The command does not require a
 licence policy. It reports licence exceptions as `not evaluated`.
+Like `check --checks=vulns`, it accepts a valid explicit TOML file without
+`[tools.licence_audit]` and uses the default vulnerability settings with no
+exceptions. Missing or malformed explicit files still return exit code `2`,
+and all supplied tool settings are validated.
 
 The exception summary lists expired and unused entries. Expiry does not make
 `vulns` enforce a gate. Malformed or overlapping exception configuration

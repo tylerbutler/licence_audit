@@ -62,13 +62,16 @@ of the default policy file:
 licence_audit check --manifest=apps/server/manifest.toml --config=policies/server.toml
 ```
 
-For the default report, `report`, licence-only or combined `check`, and `vulns`,
+For the default report, `report`, and licence-only or combined `check`,
 the explicit file must
 contain `[tools.licence_audit]`. A file without this section causes an error
 with exit code `2`. The error names the file and missing section.
 An empty section counts as present, but does not
 supply the licence rules that licence-only and combined checks require.
-`check --checks=vulns` accepts a valid file without this section.
+`vulns` and `check --checks=vulns` accept a valid TOML file without this section
+and use the default vulnerability settings with no exceptions.
+Missing or malformed explicit files still cause exit code `2`.
+Both commands validate all supplied tool settings.
 
 ```toml
 [tools.licence_audit]

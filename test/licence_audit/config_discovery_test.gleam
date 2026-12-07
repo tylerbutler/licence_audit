@@ -145,8 +145,8 @@ pub fn implicit_missing_section_keeps_report_and_cli_policy_behavior_test() {
   should.equal(cli_policy.allow, ["MIT"])
 }
 
-pub fn explicit_invalid_config_stops_report_check_and_vulns_test() {
-  [["report"], ["check"], ["vulns"]]
+pub fn explicit_missing_section_stops_report_and_licence_checks_test() {
+  [["report"], ["check"], ["check", "--checks=all"]]
   |> list.each(fn(command) {
     let #(result, _) =
       licence_audit.run_configured(
@@ -166,6 +166,67 @@ pub fn explicit_invalid_config_stops_report_check_and_vulns_test() {
         <> " is missing [tools.licence_audit]\n",
     )
   })
+}
+
+pub fn vulnerability_commands_accept_explicit_config_without_policy_section_test() -> Nil {
+  let clients =
+    licence_audit.Clients(
+      ..clients(),
+      osv_batch_fetcher: fn(purls) {
+        should.equal(purls, ["pkg:hex/example@1.0.0"])
+        Ok([osv.BatchEntry("pkg:hex/example@1.0.0", [])])
+      },
+      osv_detail_fetcher: fn(_) { panic as "no advisory details expected" },
+    )
+  use command <- list.each([["vulns"], ["check", "--checks=vulns"]])
+  let results =
+    list.map([missing_section, fixture_root <> "/empty_policy.toml"], fn(path) {
+      licence_audit.run_configured(
+        list.append(command, [
+          "--manifest=" <> fixture_root <> "/project/manifest.toml",
+          "--config=" <> path,
+        ]),
+        clients,
+        progress.disabled(),
+      ).0
+    })
+  let assert [without_section, empty_section] = results
+  should.equal(without_section, empty_section)
+  should.equal(without_section.exit_code, 0)
+  assert string.contains(
+    without_section.output,
+    "No known vulnerabilities reported by OSV.dev.",
+  )
+}
+
+pub fn vulnerability_commands_reject_invalid_explicit_config_before_clients_test() -> Nil {
+  let project_root = "build/config-discovery-invalid-vulns"
+  let path = project_root <> "/invalid.toml"
+  let assert Ok(_) = simplifile.create_directory_all(project_root)
+  list.each(
+    [
+      "invalid = [",
+      "[tools.licence_audit]\nvuln_severity = \"invalid\"\n",
+    ],
+    fn(input) {
+      let assert Ok(_) = simplifile.write(path, input)
+      list.each([["vulns"], ["check", "--checks=vulns"]], fn(command) {
+        let #(result, _) =
+          licence_audit.run_configured(
+            list.append(command, [
+              "--manifest=" <> fixture_root <> "/project/manifest.toml",
+              "--config=" <> path,
+            ]),
+            clients(),
+            progress.disabled(),
+          )
+        should.equal(result.exit_code, 2)
+        assert string.starts_with(result.output, "Error: ")
+      })
+    },
+  )
+  let assert Ok(_) = simplifile.delete(path)
+  let assert Ok(_) = simplifile.delete(project_root)
 }
 
 pub fn config_and_ignore_config_are_rejected_before_reads_test() -> Nil {
@@ -190,9 +251,16 @@ pub fn config_and_ignore_config_are_rejected_before_reads_test() -> Nil {
   should.equal(simplifile.read(missing_section), Ok(original))
 }
 
-pub fn explicit_missing_config_stops_reports_and_checks_test() -> Nil {
+pub fn explicit_missing_config_stops_reports_checks_and_vulns_test() -> Nil {
   let path = fixture_root <> "/absent.toml"
-  use command <- list.each([[], ["report"], ["check"]])
+  use command <- list.each([
+    [],
+    ["report"],
+    ["check"],
+    ["check", "--checks=all"],
+    ["check", "--checks=vulns"],
+    ["vulns"],
+  ])
   let #(result, _) =
     licence_audit.run_configured(
       list.append(command, [
