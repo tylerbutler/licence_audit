@@ -3,7 +3,7 @@
     with_script/2, scripted_request/1, now_ms/0, elapsed_ms/0, sleep/1,
     attempts/0, waits/0, record_request/1, requests/0, with_retry_response/2,
     with_backlog_response/2, with_retry_responses/2, with_recorded_response/2,
-    standalone_state/0]).
+    with_ipv6_recorded_response/2, with_ipv6_retry_responses/2, standalone_state/0]).
 
 standalone_state() ->
     undefined = network_ffi:context(),
@@ -87,16 +87,33 @@ with_recorded_response(Response, Client) ->
     {Result, _Count, Requests} = with_recorded_responses(Response, Client),
     {Result, Requests}.
 
+with_ipv6_retry_responses(Responses, Client) ->
+    with_ipv6_recorded_response({sequence, Responses}, Client).
+
+%% Leave family selection unknown so the production client performs its HEAD
+%% probe. Raw request binaries use the same representation as the IPv4 fixture.
+with_ipv6_recorded_response(Response, Client) ->
+    reset(),
+    {Result, _Count, Requests} = with_recorded_responses(Response, Client,
+        [binary, {active, false}, inet6, {ip, {0, 0, 0, 0, 0, 0, 0, 1}}],
+        <<"http://[::1]:">>, fun() -> ok end),
+    {Result, Requests}.
+
 with_recorded_responses(Response, Client) ->
+    with_recorded_responses(Response, Client,
+        [binary, {active, false}, {ip, {127, 0, 0, 1}}],
+        <<"http://127.0.0.1:">>, fun httpc_adaptive_ffi:select_ipv4/0).
+
+with_recorded_responses(Response, Client, ListenOptions, UrlPrefix, Initialise) ->
     {ok, _} = application:ensure_all_started(gun),
     Before = connection_pids(),
-    {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, Listener} = gen_tcp:listen(0, ListenOptions),
     {ok, Port} = inet:port(Listener),
     Owner = self(),
     {Pid, Ref} = spawn_monitor(fun() -> retry_server(Listener, Response, Owner, 0) end),
-    httpc_adaptive_ffi:select_ipv4(),
+    Initialise(),
     try
-        Result = Client(<<"http://127.0.0.1:", (integer_to_binary(Port))/binary, "/">>),
+        Result = Client(<<UrlPrefix/binary, (integer_to_binary(Port))/binary, "/">>),
         timer:sleep(100),
         [] = connection_pids() -- Before,
         {messages, Messages} = process_info(self(), messages),

@@ -77,8 +77,8 @@ pub fn fetch_with(
   client: fn(http_request.Request(BitArray), Int, httpc_adaptive.IpFamily, Int) ->
     Result(Response(BitArray), Error),
 ) -> Result(BitArray, Error) {
-  use _ <- result.try(
-    httpc_adaptive.admit(request.host)
+  use remaining_ms <- result.try(
+    httpc_adaptive.admit_with_budget(request.host, 30_000)
     |> result.map_error(fn(reason) {
       NetworkFailure(
         error.ConnectionError(httpc_adaptive.describe_error(reason, timeout_ms)),
@@ -126,7 +126,30 @@ pub fn fetch_with(
       }
     }),
   )
-  let outcome = client(request, deadline, family, limit)
+  let request_remaining = deadline - monotonic_time(Millisecond)
+  use <- bool.guard(when: request_remaining <= 0, return: Error(Timeout))
+  use _ <- result.try(
+    httpc_adaptive.admit_with_budget(
+      request.host,
+      int.min(remaining_ms, request_remaining),
+    )
+    |> result.map_error(fn(reason) {
+      case reason {
+        httpc_adaptive.RetryWaitExceeded(wait, _) if wait <= remaining_ms ->
+          Timeout
+        reason ->
+          NetworkFailure(
+            error.ConnectionError(httpc_adaptive.describe_error(
+              reason,
+              timeout_ms,
+            )),
+          )
+      }
+    }),
+  )
+  use _ <- result.try(remaining_timeout(deadline))
+  let outcome =
+    client(request, deadline, httpc_adaptive.effective_family(family), limit)
   case outcome {
     Ok(_) -> httpc_adaptive.clear_host_failures(request.host)
     Error(Timeout) | Error(ConnectionFailure(_, _)) ->

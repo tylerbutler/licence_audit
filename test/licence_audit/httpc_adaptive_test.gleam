@@ -5,7 +5,10 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
+import gluegun/error
+import licence_audit/archive_download
 import licence_audit/httpc_adaptive.{Ipv4, Ipv6}
+import licence_audit/network
 import licence_audit/network_retry_test
 
 @external(erlang, "httpc_adaptive_test_ffi", "reset")
@@ -173,6 +176,226 @@ fn with_recorded_response(
   response: BitArray,
   client: fn(String) -> a,
 ) -> #(a, List(String))
+
+@external(erlang, "httpc_adaptive_test_ffi", "with_ipv6_recorded_response")
+fn with_ipv6_recorded_response(
+  response: BitArray,
+  client: fn(String) -> a,
+) -> #(a, List(String))
+
+@external(erlang, "httpc_adaptive_test_ffi", "with_ipv6_retry_responses")
+fn with_ipv6_retry_responses(
+  responses: List(BitArray),
+  client: fn(String) -> a,
+) -> #(a, List(String))
+
+pub fn ipv6_probe_cooldown_blocks_real_transport_without_losing_selection_test() {
+  list.each([0, 2], fn(retries) {
+    let #(outcome, requests) =
+      with_ipv6_recorded_response(
+        <<
+          "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 31\r\nContent-Length: 0\r\nConnection: close\r\n\r\n":utf8,
+        >>,
+        fn(url) {
+          let assert Ok(req) = request.to(url)
+          network.with_command(fn() {
+            let outcome = httpc_adaptive.dispatch_retry(req, 1000, retries)
+            let bits = request.map(req, fn(_) { <<>> })
+            should.equal(
+              httpc_adaptive.select_family_with(bits, fn(_, _, _) {
+                panic as "successful probe must be remembered"
+              }),
+              Ok(Ipv6),
+            )
+            should.equal(httpc_adaptive.take_warning(), None)
+            outcome
+          })
+        },
+      )
+    let assert Error(httpc_adaptive.RetryWaitExceeded(wait, 30_000)) = outcome
+    assert wait > 30_000
+    let assert [head] = requests
+    assert string.starts_with(head, "HEAD / HTTP/1.1\r\n")
+  })
+}
+
+pub fn ipv6_probe_cooldown_applies_to_plain_metadata_and_archives_test() {
+  list.each([False, True], fn(archive) {
+    let #(_, requests) =
+      with_ipv6_recorded_response(
+        <<
+          "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 31\r\nContent-Length: 0\r\nConnection: close\r\n\r\n":utf8,
+        >>,
+        fn(url) {
+          let assert Ok(req) = request.to(url)
+          network.with_command(fn() {
+            case archive {
+              False -> {
+                let assert Error(httpc_adaptive.RetryWaitExceeded(wait, 30_000)) =
+                  httpc_adaptive.dispatch(req, timeout_ms: 1000)
+                assert wait > 30_000
+              }
+              True -> {
+                let assert Error(archive_download.NetworkFailure(error.ConnectionError(
+                  detail,
+                ))) =
+                  archive_download.fetch_with_limit(
+                    request.map(req, fn(_) { <<>> }),
+                    1000,
+                    1024,
+                  )
+                assert string.contains(detail, "30000 ms retry-wait budget")
+              }
+            }
+          })
+        },
+      )
+    let assert [head] = requests
+    assert string.starts_with(head, "HEAD / HTTP/1.1\r\n")
+  })
+}
+
+@external(erlang, "httpc_adaptive_ffi", "now_ms")
+fn wall_ms() -> Int
+
+@external(erlang, "httpc_adaptive_ffi", "monotonic_ms")
+fn monotonic_ms() -> Int
+
+@external(erlang, "httpc_adaptive_ffi", "sleep")
+fn real_sleep(wait: Int) -> Nil
+
+@external(erlang, "httpc_adaptive_ffi", "select_ipv4")
+fn select_ipv4() -> Nil
+
+@external(erlang, "httpc_adaptive_ffi", "host_failures")
+fn host_failures(host: String) -> Int
+
+pub fn successful_probe_cannot_dispatch_ipv6_after_sticky_ipv4_selection_test() {
+  list.each([False, True], fn(archive) {
+    reset()
+    network.with_command(fn() {
+      let assert Ok(req) = request.to("https://fallback.invalid/archive")
+      let req = request.map(req, fn(_) { <<>> })
+      let client = fn(sent: request.Request(BitArray), _, family) {
+        case sent.method {
+          Head -> {
+            should.equal(family, Ipv6)
+            select_ipv4()
+            Ok(Response(429, [#("retry-after", "0")], <<>>))
+          }
+          _ -> {
+            should.equal(family, Ipv4)
+            Ok(Response(200, [], <<>>))
+          }
+        }
+      }
+      case archive {
+        False ->
+          should.equal(
+            httpc_adaptive.dispatch_managed_bits_with(req, 1000, client),
+            Ok(Response(200, [], <<>>)),
+          )
+        True ->
+          should.equal(
+            archive_download.fetch_with(
+              req,
+              1000,
+              1024,
+              fn(sent, deadline, family, _) {
+                let assert Ok(response) = client(sent, deadline, family)
+                Ok(response)
+              },
+            ),
+            Ok(<<>>),
+          )
+      }
+    })
+    reset()
+  })
+}
+
+pub fn archive_probe_wait_cannot_exhaust_deadline_as_connectivity_failure_test() {
+  let #(outcome, requests) =
+    with_ipv6_recorded_response(
+      <<
+        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n":utf8,
+      >>,
+      fn(url) {
+        let assert Ok(req) = request.to(url)
+        network.with_command(fn() {
+          let outcome =
+            archive_download.fetch_with_limit(
+              request.map(req, fn(_) { <<>> }),
+              500,
+              1024,
+            )
+          should.equal(host_failures(req.host), 0)
+          outcome
+        })
+      },
+    )
+  should.equal(outcome, Error(archive_download.Timeout))
+  let assert [head] = requests
+  assert string.starts_with(head, "HEAD / HTTP/1.1\r\n")
+}
+
+pub fn ipv6_probe_wait_uses_remaining_logical_operation_budget_test() {
+  let #(outcome, requests) =
+    with_ipv6_recorded_response(
+      <<
+        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: 0\r\nConnection: close\r\n\r\n":utf8,
+      >>,
+      fn(url) {
+        let assert Ok(req) = request.to(url)
+        network.with_command(fn() {
+          let _ =
+            httpc_adaptive.dispatch_retry_with(
+              req,
+              0,
+              fn(_) { Ok(Response(429, [#("retry-after", "1")], "")) },
+              wall_ms,
+              monotonic_ms,
+              real_sleep,
+            )
+          httpc_adaptive.dispatch_retry(req, 1000, 2)
+        })
+      },
+    )
+  let assert Error(httpc_adaptive.RetryWaitExceeded(wait, remaining)) = outcome
+  assert remaining < 30_000
+  assert wait > remaining
+  let assert [head] = requests
+  assert string.starts_with(head, "HEAD / HTTP/1.1\r\n")
+}
+
+pub fn ipv6_probe_wait_precedes_get_and_is_charged_before_retry_test() {
+  let #(outcome, requests) =
+    with_ipv6_retry_responses(
+      [
+        <<
+          "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n":utf8,
+        >>,
+        <<
+          "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: 0\r\nConnection: close\r\n\r\n":utf8,
+        >>,
+      ],
+      fn(url) {
+        let assert Ok(req) = request.to(url)
+        network.with_command(fn() {
+          let started = monotonic_ms()
+          let outcome = httpc_adaptive.dispatch_retry(req, 1000, 1)
+          assert monotonic_ms() - started >= 1000
+          outcome
+        })
+      },
+    )
+  let assert Error(httpc_adaptive.RetryWaitExceeded(wait, remaining)) = outcome
+  assert remaining < 30_000
+  assert wait > remaining
+  let assert [head, first] = requests
+  assert string.starts_with(head, "HEAD / HTTP/1.1\r\n")
+  assert string.starts_with(first, "GET / HTTP/1.1\r\n")
+}
 
 pub fn managed_transport_preserves_get_post_path_headers_and_body_test() {
   list.each([#(Get, ""), #(Post, "{\"queries\":[]}")], fn(sample) {
