@@ -188,8 +188,11 @@ pub fn packages_from_entries(
   metadata_for: fn(manifest.SbomEntry) ->
     #(Result(hex.PackageMetadata, Error), Option(String)),
 ) -> #(Result(List(NoticePackage), Error), Option(String)) {
+  let scoped_entries =
+    list.map(entries, fn(entry) { #(entry, scope_for(scopes, entry.name)) })
   let outcomes =
-    network.fetch(entries, fn(entry) { entry.name }, fn(entry) {
+    network.fetch(scoped_entries, fn(input) { input.0.name }, fn(input) {
+      let #(entry, scope) = input
       use source <- cache_dir.try_with_warning(#(package_source(entry), None))
       use metadata <- cache_dir.try_with_warning(metadata_for(entry))
       #(
@@ -199,7 +202,7 @@ pub fn packages_from_entries(
           declared_licences: metadata.licences,
           repo_links: repo_link_urls(metadata.links),
           source: source,
-          scope: scope_for(scopes, entry.name),
+          scope: scope,
         )),
         None,
       )

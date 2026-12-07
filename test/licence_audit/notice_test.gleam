@@ -351,6 +351,41 @@ pub fn package_metadata_uses_only_repository_links_test() {
   should.equal(package.repo_links, ["https://github.com/example/dep"])
 }
 
+pub fn package_metadata_preserves_mixed_scopes_order_and_warning_test() {
+  let names = ["dev_first", "prod_second", "missing", "dev_last", "prod_last"]
+  let entries =
+    list.map(names, fn(name) {
+      manifest_entry(name, "1.0.0", manifest.HexProvenance("AAAA", None), [])
+    })
+  let scopes =
+    dict.from_list([
+      #("dev_first", manifest.Dev),
+      #("prod_second", manifest.Prod),
+      #("dev_last", manifest.Dev),
+      #("prod_last", manifest.Prod),
+    ])
+  let assert #(Ok(packages), warning) =
+    notice.packages_from_entries(entries, scopes, fn(entry) {
+      #(
+        Ok(hex.licences_only([entry.name])),
+        Some("cache warning for " <> entry.name),
+      )
+    })
+  should.equal(
+    list.map(packages, fn(package) {
+      #(package.name, package.scope, package.declared_licences)
+    }),
+    [
+      #("dev_first", manifest.Dev, ["dev_first"]),
+      #("prod_second", manifest.Prod, ["prod_second"]),
+      #("missing", manifest.Prod, ["missing"]),
+      #("dev_last", manifest.Dev, ["dev_last"]),
+      #("prod_last", manifest.Prod, ["prod_last"]),
+    ],
+  )
+  should.equal(warning, Some("cache warning for dev_first"))
+}
+
 pub fn read_hex_source_rejects_checksum_mismatch_test() {
   let pkg = package("hex_dep", notice.HexPackage(outer_checksum: "AAAA"))
   let fetch_hex = fn(_name, _version) {
