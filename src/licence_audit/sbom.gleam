@@ -12,6 +12,7 @@ import licence_audit/osv
 import licence_audit/path
 import licence_audit/repository
 import licence_audit/semver
+import licence_audit/spdx
 import licence_audit/spdx_expression
 import licence_audit/toml
 import simplifile
@@ -834,7 +835,44 @@ const spdx_ids_outside_cyclonedx_16 = [
   "Brian-Gladman-3-Clause-no-conversion", "MVT-1.1",
 ]
 
-/// Map a single compound SPDX declaration to an expression choice.
+// Exception identifiers from spdx.license_list_commit (SPDX License List 3.28.0).
+const spdx_exception_ids = [
+  "389-exception", "Asterisk-exception", "Asterisk-linking-protocols-exception",
+  "Autoconf-exception-2.0", "Autoconf-exception-3.0",
+  "Autoconf-exception-generic", "Autoconf-exception-generic-3.0",
+  "Autoconf-exception-macro", "Bison-exception-1.24", "Bison-exception-2.2",
+  "Bootloader-exception", "CGAL-linking-exception", "Classpath-exception-2.0",
+  "Classpath-exception-2.0-short", "CLISP-exception-2.0",
+  "cryptsetup-OpenSSL-exception", "Digia-Qt-LGPL-exception-1.1",
+  "DigiRule-FOSS-exception", "eCos-exception-2.0",
+  "erlang-otp-linking-exception", "Fawkes-Runtime-exception", "FLTK-exception",
+  "fmt-exception", "Font-exception-2.0", "freertos-exception-2.0",
+  "GCC-exception-2.0", "GCC-exception-2.0-note", "GCC-exception-3.1",
+  "Gmsh-exception", "GNAT-exception", "GNOME-examples-exception",
+  "GNU-compiler-exception", "gnu-javamail-exception",
+  "GPL-3.0-389-ds-base-exception", "GPL-3.0-interface-exception",
+  "GPL-3.0-linking-exception", "GPL-3.0-linking-source-exception", "GPL-CC-1.0",
+  "GStreamer-exception-2005", "GStreamer-exception-2008", "harbour-exception",
+  "i2p-gpl-java-exception", "Independent-modules-exception",
+  "KiCad-libraries-exception", "kvirc-openssl-exception",
+  "LGPL-3.0-linking-exception", "libpri-OpenH323-exception", "Libtool-exception",
+  "Linux-syscall-note", "LLGPL", "LLVM-exception", "LZMA-exception",
+  "mif-exception", "mxml-exception", "Nokia-Qt-exception-1.1",
+  "OCaml-LGPL-linking-exception", "OCCT-exception-1.0",
+  "OpenJDK-assembly-exception-1.0", "openvpn-openssl-exception",
+  "PCRE2-exception", "polyparse-exception", "PS-or-PDF-font-exception-20170817",
+  "QPL-1.0-INRIA-2004-exception", "Qt-GPL-exception-1.0",
+  "Qt-LGPL-exception-1.1", "Qwt-exception-1.0", "romic-exception",
+  "RRDtool-FLOSS-exception-2.0", "rsync-linking-exception", "SANE-exception",
+  "SHL-2.0", "SHL-2.1", "Simple-Library-Usage-exception",
+  "sqlitestudio-OpenSSL-exception", "stunnel-exception", "SWI-exception",
+  "Swift-exception", "Texinfo-exception", "u-boot-exception-2.0",
+  "UBDL-exception", "Universal-FOSS-exception-1.0", "vsftpd-openssl-exception",
+  "WxWindows-exception-3.1", "x11vnc-openssl-exception",
+]
+
+/// Map a single compound SPDX declaration with valid identifiers to an
+/// expression choice.
 /// Otherwise emit one licence entry per declaration. Multiple declarations
 /// remain separate: Hex does not record whether the relationship is
 /// conjunctive ("AND") or disjunctive ("OR"), so we do not synthesise an SPDX
@@ -843,13 +881,44 @@ pub fn license_entries(licences: List(String)) -> List(LicenseEntry) {
   case licences {
     [raw] ->
       case spdx_expression.parse(raw) {
-        Ok(spdx_expression.And(_, _))
-        | Ok(spdx_expression.Or(_, _))
-        | Ok(spdx_expression.With(_, _)) -> [LicenseExpression(raw)]
+        Ok(spdx_expression.And(_, _) as expression)
+        | Ok(spdx_expression.Or(_, _) as expression)
+        | Ok(spdx_expression.With(_, _) as expression) ->
+          case valid_spdx_identifiers(expression) {
+            True -> [LicenseExpression(raw)]
+            False -> declared_license_entries(licences)
+          }
         Ok(spdx_expression.Licence(_)) | Error(_) ->
           declared_license_entries(licences)
       }
     _ -> declared_license_entries(licences)
+  }
+}
+
+fn valid_spdx_identifiers(expression: spdx_expression.Expression) -> Bool {
+  case expression {
+    spdx_expression.Licence(id) -> valid_spdx_licence(id)
+    spdx_expression.With(licence, exception) ->
+      valid_spdx_licence(licence)
+      && result.is_ok(spdx.canonical_requirement(
+        spdx.ExceptionRequirement(exception),
+        spdx_exception_ids,
+      ))
+    spdx_expression.And(left, right) | spdx_expression.Or(left, right) ->
+      valid_spdx_identifiers(left) && valid_spdx_identifiers(right)
+  }
+}
+
+fn valid_spdx_licence(id: String) -> Bool {
+  case id {
+    "LicenseRef-" <> _ | "DocumentRef-" <> _ -> True
+    _ -> {
+      let id = case string.ends_with(id, "+") {
+        True -> string.drop_end(id, 1)
+        False -> id
+      }
+      result.is_ok(spdx_license_id(id))
+    }
   }
 }
 

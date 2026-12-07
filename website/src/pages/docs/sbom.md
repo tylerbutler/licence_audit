@@ -71,8 +71,13 @@ or a `dependencies` value that is not a table causes exit code `2`.
 Each licence choice has the property `acknowledgement: "declared"` because the
 data comes from package metadata, not a source scan. A single valid compound
 SPDX declaration with `AND`, `OR`, or `WITH` becomes an `expression` choice.
-Plain recognised IDs remain `license.id` entries. Custom names and malformed
-expressions remain `license.name` entries.
+Licence operands must be recognised SPDX licence IDs or valid `LicenseRef-*`
+references (including `DocumentRef-*` references). The identifier after `WITH`
+must be a recognised SPDX exception ID, not a licence ID. Custom reference case
+is preserved. Plain recognised IDs remain `license.id` entries. Custom names,
+malformed expressions, and expressions with unrecognised or misplaced
+identifiers remain `license.name` entries. These output checks do not change
+licence policy matching.
 
 If a package declares multiple licences, `sbom` creates one independent
 `license` entry for each declaration, even if an entry contains an expression.

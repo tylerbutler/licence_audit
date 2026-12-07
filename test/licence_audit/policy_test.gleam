@@ -186,6 +186,17 @@ pub fn with_and_plus_are_distinct_licence_terms_test() {
   should.equal(policy.audit(denied, [term]), policy.DeniedLicence(term))
 }
 
+pub fn policy_matching_does_not_require_spdx_catalog_membership_test() -> Nil {
+  use declaration <- list.each([
+    "MIT WITH MIT",
+    "Unknown-1.0 AND MIT",
+    "LicenseRef-CustomCase WITH Unknown-exception",
+  ])
+  let assert Ok(audit_policy) =
+    policy.new(allow: [declaration], deny: [], check_mode: True)
+  should.equal(policy.audit(audit_policy, [declaration]), policy.Allowed)
+}
+
 pub fn explicit_expression_allow_cannot_override_operand_deny_test() {
   let expression = "MIT AND GPL-3.0-only"
   let assert Ok(audit_policy) =
