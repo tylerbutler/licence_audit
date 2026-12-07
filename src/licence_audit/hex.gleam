@@ -110,7 +110,12 @@ pub fn package_metadata_from_archive(
   input: BitArray,
 ) -> Result(PackageMetadata, Nil) {
   use #(licences, description, links) <- result.try(hex_metadata.decode(input))
-  Ok(PackageMetadata(licences:, description:, links:, publisher: None))
+  Ok(PackageMetadata(
+    licences:,
+    description:,
+    links: sorted_links(links),
+    publisher: None,
+  ))
 }
 
 /// Short, human-readable description of a fetch error, for surfacing in
@@ -279,14 +284,13 @@ fn package_metadata_decoder() -> decode.Decoder(PackageMetadata) {
   decode.success(PackageMetadata(
     licences:,
     description:,
-    links: sorted_links(links),
+    links: sorted_links(dict.to_list(links)),
     publisher: publisher_from_names(maintainers),
   ))
 }
 
-fn sorted_links(links: dict.Dict(String, String)) -> List(#(String, String)) {
+fn sorted_links(links: List(#(String, String))) -> List(#(String, String)) {
   links
-  |> dict.to_list
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
 }
 

@@ -51,6 +51,7 @@ import licence_audit/hex
 import licence_audit/manifest
 import licence_audit/osv
 import licence_audit/sbom
+import simplifile
 
 pub fn purl_for_hex_test() {
   let entry =
@@ -466,6 +467,84 @@ pub fn render_rejects_unresolved_root_and_package_edges_test() {
       assert string.contains(error.message(failure), example.2)
     },
   )
+}
+
+pub fn duplicate_locked_names_are_rejected_without_local_dependencies_test() -> Nil {
+  let input = minimal_input()
+  use version <- list.each(["0.2.1", "2.0.0"])
+  let locked =
+    manifest.SbomManifest(
+      [hex_entry("birch", "0.2.1"), hex_entry("birch", version)],
+      ["birch"],
+    )
+  let expected =
+    error.Input(
+      "Invalid local SBOM package `birch`: duplicate locked package name",
+    )
+  should.equal(sbom.validate_graph(locked), Error(expected))
+  should.equal(
+    sbom.resolve_local(locked, "unused-project-root"),
+    Error(expected),
+  )
+  should.equal(
+    sbom.try_render(sbom.SbomInput(..input, manifest: locked)),
+    Error(expected),
+  )
+}
+
+pub fn local_bitbucket_repository_links_use_org_domain_test() -> Nil {
+  let root = "build/tmp/sbom-bitbucket-links"
+  let assert Ok(_) = simplifile.create_directory_all(root <> "/local_dep")
+  let assert Ok(_) =
+    simplifile.write(
+      root <> "/gleam.toml",
+      "name = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nlocal_dep = { path = \"local_dep\" }\n",
+    )
+  let assert Ok(_) =
+    simplifile.write(
+      root <> "/local_dep/gleam.toml",
+      "name = \"local_dep\"\nversion = \"1.0.0\"\nrepository = { type = \"bitbucket\", user = \"example\", repo = \"local_dep\" }\n",
+    )
+  let locked =
+    manifest.SbomManifest(
+      [
+        manifest.SbomEntry(
+          "local_dep",
+          "1.0.0",
+          [],
+          manifest.PathProvenance("local_dep"),
+        ),
+      ],
+      ["local_dep"],
+    )
+  let assert Ok(#(locked, metadata)) = sbom.resolve_local(locked, root)
+  let assert Ok(package) = dict.get(metadata, "local_dep")
+  should.equal(package.links, [
+    #("Repository", "https://bitbucket.org/example/local_dep"),
+  ])
+  let output =
+    render(
+      sbom.SbomInput(
+        ..minimal_input(),
+        manifest: locked,
+        package_metadata: metadata,
+        publications: dict.from_list([#("local_dep", hex.Unpublished)]),
+      ),
+    )
+  let assert Ok([references]) =
+    json.parse(
+      output,
+      decode.at(
+        ["components"],
+        decode.list(decode.at(
+          ["externalReferences"],
+          decode.list(decode.at(["url"], decode.string)),
+        )),
+      ),
+    )
+  should.equal(references, ["https://bitbucket.org/example/local_dep"])
+  let assert Ok(_) = simplifile.delete(root)
+  Nil
 }
 
 pub fn render_offline_omits_licenses_test() {

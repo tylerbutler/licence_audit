@@ -45,14 +45,8 @@ pub fn resolve_local(
       )
     }),
   )
-  use index <- result.try(
-    list.try_fold(locked.entries, dict.new(), fn(index, entry) {
-      case dict.has_key(index, entry.name) {
-        True -> Error(local_error(entry.name, "duplicate locked package name"))
-        False -> Ok(dict.insert(index, entry.name, entry))
-      }
-    }),
-  )
+  let index =
+    dict.from_list(list.map(locked.entries, fn(entry) { #(entry.name, entry) }))
   use _ <- result.try(validate_root_local_targets(
     root_directory,
     index,
@@ -124,6 +118,14 @@ fn local_error(package: String, reason: String) -> error.Error {
 pub fn validate_graph(
   locked: manifest.SbomManifest,
 ) -> Result(Nil, error.Error) {
+  use _ <- result.try(
+    list.try_fold(locked.entries, dict.new(), fn(names, entry) {
+      case dict.has_key(names, entry.name) {
+        True -> Error(local_error(entry.name, "duplicate locked package name"))
+        False -> Ok(dict.insert(names, entry.name, Nil))
+      }
+    }),
+  )
   manifest.validate_graph(
     list.map(locked.entries, fn(entry) {
       manifest.GraphNode(entry.name, entry.requirements)
@@ -512,7 +514,7 @@ fn local_links(document: toml.Document) -> List(#(String, String)) {
       let base = case kind {
         "github" -> Ok("https://github.com/")
         "gitlab" -> Ok("https://gitlab.com/")
-        "bitbucket" -> Ok("https://bitbucket.com/")
+        "bitbucket" -> Ok("https://bitbucket.org/")
         "sourcehut" -> Ok("https://git.sr.ht/~")
         _ -> Error(Nil)
       }
