@@ -119,7 +119,6 @@ fn scan(
 ) -> Outcome {
   let scopes = manifest.dep_scopes(locked, prod_seed)
   let today = exception.utc_date(timestamp.system_time())
-  let reporter = progress.package_count(reporter, list.length(locked.packages))
   let evaluate_policy = policy.has_rules(audit_policy)
   let mode = case evaluate_policy {
     True -> report.Audit
@@ -153,6 +152,7 @@ fn scan(
       }),
     )
   }
+  let reporter = progress.package_count(reporter, list.length(active_packages))
   let packages = case sbom_manifest {
     None -> []
     Some(locked) ->
