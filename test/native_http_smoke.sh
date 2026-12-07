@@ -35,7 +35,7 @@ run() {
     timeout --kill-after=5s 60s "$binary" "$@" >"$name.log" 2>&1 || status=$?
   if grep -Eq 'noproc|Failed to eval|Runtime terminating|Crash dump|Vulnerability check incomplete:|\(details unavailable\)' "$name.log" \
     || { grep -E 'WARN[[:space:]]+\|' "$name.log" \
-      | grep -Ev 'IPv6 .*; using IPv4 for the remaining Hex and OSV requests'; }; then
+      | grep -Ev 'IPv6 .*; using IPv4 for the remaining requests in this command'; }; then
     echo "$name: runtime failure or incomplete report" >&2
     exit 1
   fi

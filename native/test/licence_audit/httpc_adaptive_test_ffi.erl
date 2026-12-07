@@ -271,14 +271,18 @@ sleep(Milliseconds) ->
     nil.
 
 request_with_invalid_options(HasBody) ->
-    {Method, Request} = case HasBody of
-        true -> {post, {"https://example.invalid", [], "text/plain", <<>>}};
-        false -> {get, {"https://example.invalid", []}}
+    {Method, Headers} = case HasBody of
+        true -> {<<"POST">>, [{<<"content-type">>, <<"text/plain">>}]};
+        false -> {<<"GET">>, []}
     end,
-    {error, Reason} = httpc_adaptive_ffi:request(Method, Request, not_a_list, []),
-    httpc_adaptive_ffi:normalise_error(Reason).
+    %% An invalid timeout raises badarith in deadline arithmetic before opening
+    %% resources, exercising the current transport's exception mapping.
+    {error, Error} = httpc_adaptive_ffi:request_without_retry(
+        <<"example.invalid">>, 443, true, <<"/">>, Method, Headers, <<>>,
+        not_an_integer, ipv4, false),
+    Error.
 
-%% Injected Gleam transports bypass httpc. Use real loopback TCP for malformed
+%% Injected Gleam transports bypass Gun. Use real loopback TCP for malformed
 %% responses/disconnects and OTP try/after to clear sockets and transport state
 %% even when a test assertion raises.
 reset() ->

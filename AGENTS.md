@@ -30,7 +30,7 @@
   - `update`: `src/licence_audit/update.gleam` discovers licenses and writes `[tools.licence_audit]` via `toml_port.gleam` (`tomlet`-based, comment-preserving edits).
   - `sbom`: `src/licence_audit/sbom.gleam` + `sbom_json.gleam` generate CycloneDX JSON and enforce supported purl sources.
   - `vulns`: `src/licence_audit.gleam` + `osv.gleam` query OSV batch + per-advisory details and render a separate vulnerability report.
-- **HTTP clients** for Hex and OSV (`hex.gleam`, `osv.gleam`) use `httpc_adaptive.gleam` over Erlang `httpc`. It probes IPv6 for at most one second per unverified host, then remembers IPv4 fallback for the rest of the command. Do not remove it unless a replacement preserves this behavior: removing it in #61 reintroduced the repeated IPv6 timeouts fixed by #43. TLS verification remains enabled.
+- **HTTP clients** for metadata requests use `httpc_adaptive.gleam` over Gun with its internal retries disabled; Gleam owns the retry policy. Archive downloads use a separate Gun transport and share the command's family selection. The IPv6 probe is bounded to one second per unverified host, and IPv4 fallback is sticky for the rest of the command. Do not remove this behavior: removing the adaptive client in #61 reintroduced the repeated IPv6 timeouts fixed by #43. TLS certificate and hostname verification remain enabled.
 
 ## Key repository conventions
 

@@ -70,7 +70,7 @@ pub fn otp_request_exceptions_keep_class_and_reason_test() {
   list.each([False, True], fn(has_body) {
     should.equal(
       request_with_invalid_options(has_body),
-      httpc_adaptive.RequestFailed("Erlang error: badarg"),
+      httpc_adaptive.RequestFailed("Erlang error: badarith"),
     )
   })
 }
@@ -599,7 +599,7 @@ pub fn managed_probe_keeps_connectivity_and_no_address_fallback_test() {
           True -> None
           False ->
             Some(
-              "IPv6 probe timed out after 1000ms; using IPv4 for the remaining Hex and OSV requests",
+              "IPv6 probe timed out after 1000ms; using IPv4 for the remaining requests in this command",
             )
         },
       )
@@ -689,7 +689,7 @@ pub fn peer_disconnect_returns_error_instead_of_raising_test() {
 
 pub fn ipv6_timeout_has_bounded_probe_and_remembers_ipv4_test() {
   reset()
-  let assert Ok(req) = request.to("https://hex.pm/api/packages/collie")
+  let assert Ok(req) = request.to("https://repository.invalid/licence")
   let req = request.map(req, fn(_) { <<>> })
   let expected = Response(200, [], <<"metadata":utf8>>)
   let client = fn(sent: request.Request(BitArray), timeout_ms, family) {
@@ -715,18 +715,18 @@ pub fn ipv6_timeout_has_bounded_probe_and_remembers_ipv4_test() {
   should.equal(
     httpc_adaptive.take_warning(),
     Some(
-      "IPv6 probe timed out after 1000ms; using IPv4 for the remaining Hex and OSV requests",
+      "IPv6 probe timed out after 1000ms; using IPv4 for the remaining requests in this command",
     ),
   )
 
-  let assert Ok(osv) = request.to("https://api.osv.dev/v1/querybatch")
-  let osv =
-    osv
+  let assert Ok(other) = request.to("https://archive.invalid/download")
+  let other =
+    other
     |> request.set_method(Post)
     |> request.set_body(<<"query":utf8>>)
   should.equal(
-    httpc_adaptive.dispatch_bits_with(osv, 8000, fn(sent, timeout_ms, family) {
-      should.equal(sent, osv)
+    httpc_adaptive.dispatch_bits_with(other, 8000, fn(sent, timeout_ms, family) {
+      should.equal(sent, other)
       should.equal(family, Ipv4)
       should.equal(timeout_ms, 8000)
       Ok(expected)
