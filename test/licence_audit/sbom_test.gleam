@@ -544,6 +544,7 @@ pub fn local_bitbucket_repository_links_use_org_domain_test() -> Nil {
     )
   should.equal(references, ["https://bitbucket.org/example/local_dep"])
   let assert Ok(_) = simplifile.delete(root)
+  Nil
 }
 
 pub fn render_offline_omits_licenses_test() {
