@@ -109,14 +109,27 @@ fn http_date_ms(value: String) -> Result(Int, Nil)
 /// Archives have their own transport and no added retries, but share admission.
 @internal
 pub fn admit(host: String) -> Result(Nil, Error) {
+  admit_with_budget(host, 30_000) |> result.replace(Nil)
+}
+
+@internal
+pub fn admit_with_budget(
+  host: String,
+  remaining_ms: Int,
+) -> Result(Int, Error) {
   use <- bool.guard(
     when: host_failures(host) >= 3,
     return: Error(HostUnavailable(host)),
   )
-  use _ <- result.try(wait_for_host(host, 30_000, monotonic_ms, sleep))
+  use remaining_ms <- result.try(wait_for_host(
+    host,
+    remaining_ms,
+    monotonic_ms,
+    sleep,
+  ))
   case host_failures(host) >= 3 {
     True -> Error(HostUnavailable(host))
-    False -> Ok(Nil)
+    False -> Ok(remaining_ms)
   }
 }
 
@@ -128,10 +141,17 @@ pub fn dispatch_retry(
   retries retries: Int,
 ) -> Result(Response(String), Error) {
   let request = request.map(request, bit_array.from_string)
-  use response <- result.try(dispatch_retry_with(
+  use response <- result.try(dispatch_retry_budget_with(
     request,
     retries,
-    dispatch_managed_bits_with(_, timeout_ms, dispatch_without_retry),
+    fn(sent, remaining_ms) {
+      dispatch_managed_bits_budget_with(
+        sent,
+        timeout_ms,
+        dispatch_without_retry,
+        remaining_ms,
+      )
+    },
     now_ms,
     monotonic_ms,
     sleep,
@@ -147,6 +167,24 @@ pub fn dispatch_retry_with(
   request: Request(a),
   retries: Int,
   client: fn(Request(a)) -> Result(Response(b), Error),
+  now: fn() -> Int,
+  elapsed: fn() -> Int,
+  sleep: fn(Int) -> Nil,
+) -> Result(Response(b), Error) {
+  dispatch_retry_budget_with(
+    request,
+    retries,
+    fn(sent, remaining_ms) { #(client(sent), remaining_ms) },
+    now,
+    elapsed,
+    sleep,
+  )
+}
+
+fn dispatch_retry_budget_with(
+  request: Request(a),
+  retries: Int,
+  client: fn(Request(a), Int) -> #(Result(Response(b), Error), Int),
   now: fn() -> Int,
   elapsed: fn() -> Int,
   sleep: fn(Int) -> Nil,
@@ -191,7 +229,7 @@ fn record_outcome(host: String, outcome: Result(Response(a), Error)) -> Nil {
 fn retry_loop(
   request: Request(a),
   retries: Int,
-  client: fn(Request(a)) -> Result(Response(b), Error),
+  client: fn(Request(a), Int) -> #(Result(Response(b), Error), Int),
   now: fn() -> Int,
   elapsed: fn() -> Int,
   sleep: fn(Int) -> Nil,
@@ -212,16 +250,10 @@ fn retry_loop(
     when: host_failures(request.host) >= 3,
     return: Error(HostUnavailable(request.host)),
   )
-  let outcome = client(request)
+  let #(outcome, remaining_ms) = client(request, remaining_ms)
   let retry = case outcome {
     Ok(response) -> {
-      let status = response.status
-      status == 429
-      || status == 408
-      || status == 500
-      || status == 502
-      || status == 503
-      || status == 504
+      retryable_status(response.status)
     }
     Error(ResponseTimeout)
     | Error(ConnectionFailure(_, _))
@@ -317,6 +349,15 @@ fn retry_wait(response: Response(a), now_ms: Int, backoff_ms: Int) -> Int {
     [] -> backoff_ms
     [first, ..rest] -> list.fold(rest, first, int.max)
   }
+}
+
+fn retryable_status(status: Int) -> Bool {
+  status == 429
+  || status == 408
+  || status == 500
+  || status == 502
+  || status == 503
+  || status == 504
 }
 
 // OTP 28 httpc retries 503/Retry-After internally with no opt-out. Keep the
@@ -430,12 +471,13 @@ pub fn dispatch_bits(
   request: Request(BitArray),
   timeout_ms timeout_ms: Int,
 ) -> Result(Response(BitArray), Error) {
-  use _ <- result.try(admit(request.host))
-  let outcome =
-    dispatch_managed_bits_with(
+  use remaining_ms <- result.try(admit_with_budget(request.host, 30_000))
+  let #(outcome, _) =
+    dispatch_managed_bits_budget_with(
       request,
       timeout_ms,
       dispatch_plain_without_retry,
+      remaining_ms,
     )
   record_outcome(request.host, outcome)
   outcome
@@ -459,8 +501,38 @@ pub fn dispatch_managed_bits_with(
   client: fn(Request(BitArray), Int, IpFamily) ->
     Result(Response(BitArray), Error),
 ) -> Result(Response(BitArray), Error) {
-  use family <- result.try(select_family_with(request, client))
-  client(request, timeout_ms, family)
+  let #(outcome, _) =
+    dispatch_managed_bits_budget_with(request, timeout_ms, client, 30_000)
+  outcome
+}
+
+fn dispatch_managed_bits_budget_with(
+  request: Request(BitArray),
+  timeout_ms: Int,
+  client: fn(Request(BitArray), Int, IpFamily) ->
+    Result(Response(BitArray), Error),
+  remaining_ms: Int,
+) -> #(Result(Response(BitArray), Error), Int) {
+  case select_family_with(request, client) {
+    Error(error) -> #(Error(error), remaining_ms)
+    Ok(family) ->
+      case admit_with_budget(request.host, remaining_ms) {
+        Error(error) -> #(Error(error), remaining_ms)
+        Ok(remaining_ms) -> #(
+          client(request, timeout_ms, effective_family(family)),
+          remaining_ms,
+        )
+      }
+  }
+}
+
+/// A sibling can select sticky IPv4 while this operation waits for admission.
+@internal
+pub fn effective_family(family: IpFamily) -> IpFamily {
+  case selected_family() {
+    UseIpv4 -> Ipv4
+    UseIpv6 | Unknown -> family
+  }
 }
 
 /// Reuse the command's family selection with a bounded transport for the probe.
@@ -510,8 +582,16 @@ fn probe_ipv6(
 ) -> Result(IpFamily, Error) {
   let probe = Request(..request, method: http.Head, body: <<>>)
   case client(probe, ipv6_probe_timeout_ms, Ipv6) {
-    Ok(_) -> {
+    Ok(response) -> {
       remember_ipv6_host(request.host)
+      case retryable_status(response.status) {
+        True ->
+          defer_host(
+            request.host,
+            monotonic_ms() + retry_wait(response, now_ms(), 1000),
+          )
+        False -> Nil
+      }
       Ok(Ipv6)
     }
     Error(NoIpv6Address) -> {

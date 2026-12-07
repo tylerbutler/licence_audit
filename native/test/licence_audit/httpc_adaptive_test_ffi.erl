@@ -3,7 +3,72 @@
     with_script/2, scripted_request/1, now_ms/0, elapsed_ms/0, sleep/1,
     attempts/0, waits/0, record_request/1, requests/0, with_retry_response/2,
     with_backlog_response/2, with_retry_responses/2, with_recorded_response/2,
-    standalone_state/0]).
+    with_ipv6_recorded_response/2, with_ipv6_retry_responses/2, standalone_state/0,
+    with_cooldown_extension/4]).
+
+%% Call inside network.with_command; Action must perform admission in this
+%% process using the production sleep. Keep the cooldown in the command state.
+%% Gleam String/Int/fn() -> a map to binary/integer/fun(), and a is unchanged.
+with_cooldown_extension(Host, InitialWaitMs, ExtendedWaitMs, Action)
+        when is_binary(Host), is_integer(InitialWaitMs), InitialWaitMs > 0,
+             is_integer(ExtendedWaitMs), ExtendedWaitMs > InitialWaitMs,
+             is_function(Action, 0) ->
+    State = case network_ffi:context() of
+        undefined -> erlang:error(cooldown_extension_requires_command);
+        Context -> Context
+    end,
+    nil = network_ffi:defer_host(Host,
+        erlang:monotonic_time(millisecond) + InitialWaitMs),
+    Owner = self(),
+    Deadline = erlang:monotonic_time(millisecond) + 1000,
+    {Pid, Ref} = spawn_monitor(fun() ->
+        %% Do not inherit a guardian or create a separate command/ETS table.
+        erlang:put({network_ffi, context}, State),
+        observe_admission_sleep(Owner, Deadline),
+        nil = network_ffi:defer_host(Host,
+            erlang:monotonic_time(millisecond) + ExtendedWaitMs)
+    end),
+    Result = try Action()
+    catch Class:Reason:Stack ->
+        stop_cooldown_helper(Pid, Ref),
+        erlang:raise(Class, Reason, Stack)
+    end,
+    try
+        receive
+            {'DOWN', Ref, process, Pid, normal} -> Result;
+            {'DOWN', Ref, process, Pid, HelperReason} ->
+                erlang:error({cooldown_extension_failed, HelperReason})
+        after 1500 ->
+            stop_cooldown_helper(Pid, Ref),
+            erlang:error(cooldown_extension_join_timeout)
+        end
+    after erlang:demonitor(Ref, [flush])
+    end.
+
+observe_admission_sleep(Owner, Deadline) ->
+    case erlang:monotonic_time(millisecond) >= Deadline of
+        true -> exit(cooldown_sleep_not_observed);
+        false ->
+            case process_info(Owner, current_function) of
+                {current_function, {timer, sleep, 1}} -> ok;
+                undefined -> exit(cooldown_action_process_stopped);
+                _ ->
+                    %% Polling cadence only: publication is gated on observing
+                    %% the real sleep, never on an assumed elapsed delay.
+                    receive after 1 -> ok end,
+                    observe_admission_sleep(Owner, Deadline)
+            end
+    end.
+
+stop_cooldown_helper(Pid, Ref) ->
+    exit(Pid, kill),
+    try
+        receive
+            {'DOWN', Ref, process, Pid, _} -> ok
+        after 1000 -> erlang:error(cooldown_extension_cleanup_timeout)
+        end
+    after erlang:demonitor(Ref, [flush])
+    end.
 
 standalone_state() ->
     undefined = network_ffi:context(),
@@ -87,16 +152,33 @@ with_recorded_response(Response, Client) ->
     {Result, _Count, Requests} = with_recorded_responses(Response, Client),
     {Result, Requests}.
 
+with_ipv6_retry_responses(Responses, Client) ->
+    with_ipv6_recorded_response({sequence, Responses}, Client).
+
+%% Leave family selection unknown so the production client performs its HEAD
+%% probe. Raw request binaries use the same representation as the IPv4 fixture.
+with_ipv6_recorded_response(Response, Client) ->
+    reset(),
+    {Result, _Count, Requests} = with_recorded_responses(Response, Client,
+        [binary, {active, false}, inet6, {ip, {0, 0, 0, 0, 0, 0, 0, 1}}],
+        <<"http://[::1]:">>, fun() -> ok end),
+    {Result, Requests}.
+
 with_recorded_responses(Response, Client) ->
+    with_recorded_responses(Response, Client,
+        [binary, {active, false}, {ip, {127, 0, 0, 1}}],
+        <<"http://127.0.0.1:">>, fun httpc_adaptive_ffi:select_ipv4/0).
+
+with_recorded_responses(Response, Client, ListenOptions, UrlPrefix, Initialise) ->
     {ok, _} = application:ensure_all_started(gun),
     Before = connection_pids(),
-    {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, Listener} = gen_tcp:listen(0, ListenOptions),
     {ok, Port} = inet:port(Listener),
     Owner = self(),
     {Pid, Ref} = spawn_monitor(fun() -> retry_server(Listener, Response, Owner, 0) end),
-    httpc_adaptive_ffi:select_ipv4(),
+    Initialise(),
     try
-        Result = Client(<<"http://127.0.0.1:", (integer_to_binary(Port))/binary, "/">>),
+        Result = Client(<<UrlPrefix/binary, (integer_to_binary(Port))/binary, "/">>),
         timer:sleep(100),
         [] = connection_pids() -- Before,
         {messages, Messages} = process_info(self(), messages),

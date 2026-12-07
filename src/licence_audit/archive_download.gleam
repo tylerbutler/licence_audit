@@ -77,8 +77,8 @@ pub fn fetch_with(
   client: fn(http_request.Request(BitArray), Int, httpc_adaptive.IpFamily, Int) ->
     Result(Response(BitArray), Error),
 ) -> Result(BitArray, Error) {
-  use _ <- result.try(
-    httpc_adaptive.admit(request.host)
+  use remaining_ms <- result.try(
+    httpc_adaptive.admit_with_budget(request.host, 30_000)
     |> result.map_error(fn(reason) {
       NetworkFailure(
         error.ConnectionError(httpc_adaptive.describe_error(reason, timeout_ms)),
@@ -126,7 +126,15 @@ pub fn fetch_with(
       }
     }),
   )
-  let outcome = client(request, deadline, family, limit)
+  use _ <- result.try(admit_after_probe(
+    request.host,
+    deadline,
+    remaining_ms,
+    timeout_ms,
+  ))
+  use _ <- result.try(remaining_timeout(deadline))
+  let outcome =
+    client(request, deadline, httpc_adaptive.effective_family(family), limit)
   case outcome {
     Ok(_) -> httpc_adaptive.clear_host_failures(request.host)
     Error(Timeout) | Error(ConnectionFailure(_, _)) ->
@@ -138,6 +146,43 @@ pub fn fetch_with(
     | Error(DownloadTooLarge(_)) -> Nil
   }
   result.map(outcome, fn(response) { response.body })
+}
+
+@internal
+pub fn admit_after_probe(
+  host: String,
+  deadline: Int,
+  remaining_ms: Int,
+  timeout_ms: Int,
+) -> Result(Int, Error) {
+  let request_remaining = deadline - monotonic_time(Millisecond)
+  use <- bool.guard(when: request_remaining <= 0, return: Error(Timeout))
+  let admission_budget = int.min(remaining_ms, request_remaining)
+  httpc_adaptive.admit_with_budget(host, admission_budget)
+  |> result.map_error(fn(reason) {
+    case reason {
+      httpc_adaptive.RetryWaitExceeded(wait, remaining) -> {
+        let retry_remaining = remaining_ms - admission_budget + remaining
+        case wait > retry_remaining {
+          True ->
+            NetworkFailure(
+              error.ConnectionError(httpc_adaptive.describe_error(
+                httpc_adaptive.RetryWaitExceeded(wait, retry_remaining),
+                timeout_ms,
+              )),
+            )
+          False -> Timeout
+        }
+      }
+      reason ->
+        NetworkFailure(
+          error.ConnectionError(httpc_adaptive.describe_error(
+            reason,
+            timeout_ms,
+          )),
+        )
+    }
+  })
 }
 
 fn probe_error(reason: error.GluegunError) -> httpc_adaptive.Error {
