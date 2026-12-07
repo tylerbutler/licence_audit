@@ -1,6 +1,10 @@
-//// Keep this client until a replacement provides a bounded IPv6 probe and
-//// remembers IPv4 fallback for the rest of the command. These are required
-//// behaviors, not redundant wrappers around `gleam_httpc`.
+//// Metadata requests use Gun with internal retries disabled; Gleam owns the
+//// retry policy. Archive downloads use a separate Gun transport and share
+//// the command's family selection. TLS certificate and hostname verification
+//// remain enabled.
+////
+//// Keep the one-second IPv6 probe per unverified host and sticky IPv4 fallback
+//// for the rest of the command. These are required behaviors.
 //// An IPv6-only DNS `nxdomain` selects IPv4 silently; other probe failures warn.
 ////
 //// #43 fixed repeated IPv6 timeouts. Removing this client in #61 brought them
@@ -623,5 +627,5 @@ fn ipv6_fallback_warning(error: Error) -> String {
     RetryWaitExceeded(_, _) -> "retry wait exceeded"
     HostUnavailable(host) -> "host unavailable: " <> host
   }
-  "IPv6 " <> reason <> "; using IPv4 for the remaining Hex and OSV requests"
+  "IPv6 " <> reason <> "; using IPv4 for the remaining requests in this command"
 }

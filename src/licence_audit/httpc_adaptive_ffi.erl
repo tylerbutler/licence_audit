@@ -3,7 +3,6 @@
     fallback_to_ipv4/1,
     ipv6_host_verified/1,
     normalise_error/1,
-    request/4,
     remember_ipv6_host/1,
     select_ipv4/0,
     selected_family/0,
@@ -13,10 +12,7 @@
     request_without_retry/10, request_without_retry/11, prepare_tls/2
 ]).
 
--define(FAILURES_KEY, {?MODULE, host_failures}).
-
 reset_retry_state() ->
-    erlang:erase(?FAILURES_KEY),
     network_ffi:reset_retry_state().
 
 host_failures(Host) -> network_ffi:host_failures(Host).
@@ -197,13 +193,6 @@ raw_error(Reason, Family) ->
         timeout -> response_timeout;
         etimedout -> response_timeout;
         _ -> connect_failure(Reason, <<Prefix/binary, (describe_connect_error(Reason))/binary>>)
-    end.
-
-%% OTP can raise before returning a request error, for example loading CA roots.
-request(Method, Request, HttpOptions, Options) ->
-    try httpc:request(Method, Request, HttpOptions, Options)
-    catch
-        Class:Reason -> {error, {httpc_exception, Class, Reason}}
     end.
 
 %% gleam_httpc's inet6fb4 can exhaust the request timeout before IPv4 succeeds.

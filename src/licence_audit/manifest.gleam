@@ -442,8 +442,8 @@ fn build_locked(
 /// The path is inclusive of both endpoints: for a direct dependency `A`, the
 /// path is `["A"]`; for a transitive `C` reached via `A -> B -> C`, the path
 /// is `["A", "B", "C"]`. Multi-source BFS from all direct deps guarantees
-/// shortest length; ties are broken by the order packages appear in the
-/// manifest.
+/// shortest length. Equal-length ties follow direct dependency order
+/// (alphabetical for parsed manifests), then each node's requirements order.
 ///
 /// Packages with no incoming edges from a direct dep (orphans, which a
 /// well-formed lockfile should not contain) are omitted.
