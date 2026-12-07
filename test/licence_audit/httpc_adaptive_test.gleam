@@ -1,6 +1,7 @@
 import gleam/http.{Get, Head, Post}
 import gleam/http/request
 import gleam/http/response.{Response}
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -245,6 +246,7 @@ pub fn ipv6_probe_cooldown_applies_to_plain_metadata_and_archives_test() {
                     1024,
                   )
                 assert string.contains(detail, "30000 ms retry-wait budget")
+                assert string.contains(detail, "but only 30000 ms remain")
               }
             }
           })
@@ -269,6 +271,48 @@ fn select_ipv4() -> Nil
 
 @external(erlang, "httpc_adaptive_ffi", "host_failures")
 fn host_failures(host: String) -> Int
+
+@external(erlang, "httpc_adaptive_test_ffi", "with_cooldown_extension")
+fn with_cooldown_extension(
+  host: String,
+  initial_wait_ms: Int,
+  extended_wait_ms: Int,
+  action: fn() -> a,
+) -> a
+
+pub fn archive_cooldown_extension_preserves_the_exhausted_budget_test() {
+  list.each([#(600, 2000), #(2000, 600)], fn(budgets) {
+    network.with_command(fn() {
+      let host = "extended-cooldown.invalid"
+      let #(retry_budget, request_budget) = budgets
+      let deadline = monotonic_ms() + request_budget
+      let outcome =
+        with_cooldown_extension(host, 400, 800, fn() {
+          archive_download.admit_after_probe(
+            host,
+            deadline,
+            retry_budget,
+            request_budget,
+          )
+        })
+      case retry_budget < request_budget {
+        True -> {
+          let assert Error(archive_download.NetworkFailure(error.ConnectionError(
+            detail,
+          ))) = outcome
+          assert string.contains(detail, "retry-wait budget")
+          let assert [_, budget] = string.split(detail, "but only ")
+          let assert [value, ..] = string.split(budget, " ms remain")
+          let assert Ok(remaining) = int.parse(value)
+          assert remaining >= 0 && remaining < retry_budget
+          assert monotonic_ms() < deadline
+        }
+        False -> should.equal(outcome, Error(archive_download.Timeout))
+      }
+      should.equal(host_failures(host), 0)
+    })
+  })
+}
 
 pub fn successful_probe_cannot_dispatch_ipv6_after_sticky_ipv4_selection_test() {
   list.each([False, True], fn(archive) {
