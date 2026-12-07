@@ -189,21 +189,41 @@ pub fn packages_from_entries(
   metadata_for: fn(manifest.SbomEntry) ->
     #(Result(hex.PackageMetadata, Error), Option(String)),
 ) -> #(Result(List(NoticePackage), Error), Option(String)) {
+  let #(packages, warning) =
+    packages_from_entries_with(entries, scopes, fn(entry) {
+      let #(metadata, warning) = metadata_for(entry)
+      #(result.map(metadata, fn(metadata) { #(metadata, Nil) }), warning)
+    })
+  #(result.map(packages, list.map(_, fn(pair) { pair.0 })), warning)
+}
+
+/// Carry extracted source materials alongside metadata, not archive bytes.
+pub fn packages_from_entries_with(
+  entries: List(manifest.SbomEntry),
+  scopes: Dict(String, manifest.Scope),
+  metadata_for: fn(manifest.SbomEntry) ->
+    #(Result(#(hex.PackageMetadata, materials), Error), Option(String)),
+) -> #(Result(List(#(NoticePackage, materials)), Error), Option(String)) {
   let scoped_entries =
     list.map(entries, fn(entry) { #(entry, scope_for(scopes, entry.name)) })
   let outcomes =
     network.fetch(scoped_entries, fn(input) { input.0.name }, fn(input) {
       let #(entry, scope) = input
       use source <- cache_dir.try_with_warning(#(package_source(entry), None))
-      use metadata <- cache_dir.try_with_warning(metadata_for(entry))
+      use #(metadata, materials) <- cache_dir.try_with_warning(metadata_for(
+        entry,
+      ))
       #(
-        Ok(NoticePackage(
-          name: entry.name,
-          version: entry.version,
-          declared_licences: metadata.licences,
-          repo_links: repo_link_urls(metadata.links),
-          source: source,
-          scope: scope,
+        Ok(#(
+          NoticePackage(
+            name: entry.name,
+            version: entry.version,
+            declared_licences: metadata.licences,
+            repo_links: repo_link_urls(metadata.links),
+            source: source,
+            scope: scope,
+          ),
+          materials,
         )),
         None,
       )
@@ -771,7 +791,11 @@ pub fn hex_metadata_from_locked_source(
     fetch_hex_tarball,
   ))
   use files <- result.try(
-    source_archive.extract_tar(bytes)
+    source_archive.extract_tar_selected(bytes, fn(paths) {
+      paths
+      |> list.filter(fn(path) { path == "metadata.config" })
+      |> list.map(fn(path) { #(path, path) })
+    })
     |> result.map_error(fn(error) {
       ArchiveFailed(name, source_archive.describe_error(error))
     }),
@@ -845,6 +869,64 @@ pub fn git_metadata_from_locked_source(
     HexPackage(_) | PathPackage(_) ->
       Error(MetadataFailed(entry.name, "expected a locked Git source"))
   }
+}
+
+/// Extract metadata and notice candidates while one package worker owns the
+/// download. Notice errors remain deferred until the materials-resolution pass.
+pub fn locked_metadata_and_notices(
+  entry: manifest.SbomEntry,
+  clients: Clients,
+) -> Result(#(hex.PackageMetadata, Result(List(NoticeFile), Error)), Error) {
+  use source <- result.try(package_source(entry))
+  use bytes <- result.try(case source {
+    HexPackage(_) ->
+      clients.fetch_hex_tarball(entry.name, entry.version)
+      |> result.map_error(fn(error) {
+        FetchFailed(entry.name, describe_fetch_error(error))
+      })
+    GitPackage(repo, _, commit, _) -> {
+      use bytes <- result.try(
+        clients.fetch_git_archive(repo, commit)
+        |> result.map_error(fn(error) {
+          FetchFailed(entry.name, describe_fetch_error(error))
+        }),
+      )
+      source_archive.prepare_tar(bytes)
+      |> result.map_error(fn(error) {
+        ArchiveFailed(entry.name, source_archive.describe_error(error))
+      })
+    }
+    PathPackage(_) ->
+      Error(MetadataFailed(entry.name, "expected a locked remote source"))
+  })
+  let downloaded =
+    Clients(
+      ..clients,
+      fetch_hex_tarball: fn(_, _) { Ok(bytes) },
+      fetch_git_archive: fn(_, _) { Ok(bytes) },
+    )
+  use metadata <- result.try(case source {
+    HexPackage(checksum) ->
+      hex_metadata_from_locked_source(
+        entry.name,
+        entry.version,
+        checksum,
+        downloaded.fetch_hex_tarball,
+      )
+    GitPackage(_, _, _, _) -> git_metadata_from_locked_source(entry, downloaded)
+    PathPackage(_) ->
+      Error(MetadataFailed(entry.name, "expected a locked remote source"))
+  })
+  let package =
+    NoticePackage(
+      name: entry.name,
+      version: entry.version,
+      declared_licences: metadata.licences,
+      repo_links: repo_link_urls(metadata.links),
+      source: source,
+      scope: manifest.Prod,
+    )
+  Ok(#(metadata, read_source_notices(package, downloaded)))
 }
 
 /// Fetch a Hex package tarball and verify it against the lockfile checksum.

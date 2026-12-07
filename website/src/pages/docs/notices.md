@@ -77,6 +77,11 @@ checksum-verified Hex archive, or `gleam.toml` in the Git package directory at
 the locked commit. A newer Hex release or a stale `build/packages/` checkout
 cannot supply the declaration.
 
+For each locked Hex or Git package, the command uses one source download for
+both metadata and notice files, even with `--no-cache`. Archive bytes stay
+inside the package worker; only extracted notice text passes to the next stage.
+Hex metadata reads select only `metadata.config` from the outer archive.
+
 `notices` looks for licence text in the sources below, in this order. It uses
 a later source only when the earlier sources give no licence text.
 

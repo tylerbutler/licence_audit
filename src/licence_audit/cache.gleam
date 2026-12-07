@@ -8,6 +8,7 @@
 
 import gleam/int
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/timestamp
 
@@ -187,9 +188,30 @@ fn immutable_entry(
   key: String,
   fetcher: fn() -> Result(hex.PackageMetadata, error),
 ) -> #(Result(hex.PackageMetadata, error), Option(String), Bool) {
+  let #(fetched, warning) =
+    fetch_immutable_with(cache, key, fn() {
+      fetcher() |> result.map(fn(metadata) { #(metadata, Nil) })
+    })
+  let hit = case fetched {
+    Ok(#(_, None)) -> True
+    Ok(#(_, Some(_))) | Error(_) -> False
+  }
+  #(result.map(fetched, fn(pair) { pair.0 }), warning, hit)
+}
+
+/// Keep a fetch's transient companion value on a miss without storing it.
+/// A cache hit returns metadata only.
+pub fn fetch_immutable_with(
+  cache: Cache,
+  key: String,
+  fetcher: fn() -> Result(#(hex.PackageMetadata, companion), error),
+) -> #(Result(#(hex.PackageMetadata, Option(companion)), error), Option(String)) {
   let key = "$immutable:v2:" <> key
   case cache.table {
-    None -> #(fetcher(), None, False)
+    None -> #(
+      fetcher() |> result.map(fn(pair) { #(pair.0, Some(pair.1)) }),
+      None,
+    )
     Some(table) -> immutable_table_entry(table, key, fetcher)
   }
 }
@@ -197,18 +219,21 @@ fn immutable_entry(
 fn immutable_table_entry(
   table: cache_dir.Store,
   key: String,
-  fetcher: fn() -> Result(hex.PackageMetadata, error),
-) -> #(Result(hex.PackageMetadata, error), Option(String), Bool) {
+  fetcher: fn() -> Result(#(hex.PackageMetadata, companion), error),
+) -> #(Result(#(hex.PackageMetadata, Option(companion)), error), Option(String)) {
   let #(cached, warning) = lookup_stale(table, key)
   case cached {
-    Ok(metadata) -> #(Ok(metadata), warning, True)
+    Ok(metadata) -> #(Ok(#(metadata, None)), warning)
     Error(_) ->
       case fetcher() {
-        Error(error) -> #(Error(error), warning, False)
-        Ok(metadata) -> {
+        Error(error) -> #(Error(error), warning)
+        Ok(#(metadata, companion)) -> {
           let stored =
             cache_dir.insert(table, key, hex.encode_cache_entry(metadata))
-          #(Ok(metadata), option.or(write_warning(stored), warning), False)
+          #(
+            Ok(#(metadata, Some(companion))),
+            option.or(write_warning(stored), warning),
+          )
         }
       }
   }

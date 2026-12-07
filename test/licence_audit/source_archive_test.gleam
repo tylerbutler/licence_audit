@@ -1,10 +1,14 @@
 import gleam/bit_array
+import gleam/http/request
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/result
 import gleam/string
 import gleeunit/should
 import licence_audit/hex
+import licence_audit/manifest
+import licence_audit/network
 import licence_audit/notice
 import licence_audit/source_archive
 import simplifile
@@ -227,6 +231,28 @@ fn sparse_tar(encoding: SparseEncoding) -> BitArray
 @external(erlang, "source_archive_test_ffi", "with_tar_read_count")
 fn with_tar_read_count(check: fn() -> a) -> #(a, Int)
 
+/// Count attempted downloads across workers. The check must join all workers
+/// before returning and must not retain the counted callback.
+@external(erlang, "source_archive_test_ffi", "with_download_count")
+pub fn with_download_count(
+  fetch: fn() -> Result(BitArray, notice.FetchError),
+  check: fn(fn() -> Result(BitArray, notice.FetchError)) -> a,
+) -> #(a, Int)
+
+/// Serve bytes over loopback HTTP and count actual completed responses.
+/// The check must join all network workers before returning. Up to 64 GETs
+/// and 128 connections are supported; headers and socket operations are bounded.
+@external(erlang, "source_archive_test_ffi", "with_archive_downloads")
+pub fn with_archive_downloads(
+  bytes: BitArray,
+  check: fn(String) -> a,
+) -> #(a, Int)
+
+@external(erlang, "source_archive_test_ffi", "with_tar_extractions")
+fn with_tar_extractions(
+  check: fn() -> a,
+) -> #(a, List(Result(List(#(String, Int)), String)))
+
 @external(erlang, "source_archive_test_ffi", "global_pax_tar")
 fn global_pax_tar(record: BitArray) -> BitArray
 
@@ -271,6 +297,187 @@ fn prepare_tar(
 
 @external(erlang, "source_archive_test_ffi", "with_inflate_stats")
 fn with_inflate_stats(check: fn() -> a) -> #(a, Int, Int)
+
+pub fn plain_tar_selected_uses_inventory_and_remaps_output_test() {
+  with_tar(
+    [
+      #("metadata.config", <<"metadata":utf8>>),
+      #("contents.tar.gz", large_binary()),
+      #("other.bin", <<"other":utf8>>),
+    ],
+    fn(bytes) {
+      let #(outcome, extractions) =
+        with_tar_extractions(fn() {
+          source_archive.extract_tar_selected(bytes, fn(paths) {
+            should.equal(paths, [
+              "metadata.config",
+              "contents.tar.gz",
+              "other.bin",
+            ])
+            [#("metadata.config", "selected.config")]
+          })
+        })
+      should.equal(
+        outcome,
+        Ok([source_archive.ArchiveFile("selected.config", <<"metadata":utf8>>)]),
+      )
+      should.equal(extractions, [Ok([#("metadata.config", 8)])])
+      should.equal(
+        source_archive.extract_tar_selected(bytes, fn(_) { [] }),
+        Ok([]),
+      )
+    },
+  )
+  should.equal(
+    source_archive.extract_tar_selected(<<"not a tar":utf8>>, fn(_) {
+      panic as "invalid archives must not invoke the selector"
+    }),
+    Error(source_archive.InvalidArchive),
+  )
+}
+
+pub fn locked_hex_metadata_extracts_only_exact_metadata_member_test() {
+  let assert Ok([metadata]) =
+    source_archive.extract_tar(metadata_archive(["MIT"]))
+  let large = large_binary()
+  with_tar(
+    [
+      #("contents.tar.gz", large),
+      #("nested/metadata.config", large),
+      #("metadata.config.bak", large),
+      #("METADATA.config", large),
+      #("metadata.config", metadata.contents),
+      #("other-large.bin", large),
+    ],
+    fn(bytes) {
+      let assert Ok(checksum) = source_archive.sha256_hex(bytes)
+      let #(outcome, extractions) =
+        with_tar_extractions(fn() {
+          notice.hex_metadata_from_locked_source(
+            "example",
+            "1.0.0",
+            checksum,
+            fn(_, _) { Ok(bytes) },
+          )
+        })
+      should.equal(outcome, Ok(hex.licences_only(["MIT"])))
+      // This is erl_tar's result, before any Gleam filtering. A full outer
+      // extraction followed by filtering would include all the large members.
+      should.equal(extractions, [
+        Ok([#("metadata.config", bit_array.byte_size(metadata.contents))]),
+      ])
+    },
+  )
+}
+
+pub fn locked_hex_metadata_does_not_extract_near_match_members_test() {
+  with_tar(
+    [
+      #("contents.tar.gz", large_binary()),
+      #("nested/metadata.config", <<"not root metadata":utf8>>),
+      #("metadata.config.bak", <<"not root metadata":utf8>>),
+    ],
+    fn(bytes) {
+      let assert Ok(checksum) = source_archive.sha256_hex(bytes)
+      let #(outcome, extractions) =
+        with_tar_extractions(fn() {
+          notice.hex_metadata_from_locked_source(
+            "example",
+            "1.0.0",
+            checksum,
+            fn(_, _) { Ok(bytes) },
+          )
+        })
+      should.equal(
+        outcome,
+        Error(notice.MetadataFailed(
+          "example",
+          "locked Hex archive has no metadata.config",
+        )),
+      )
+      should.equal(extractions, [Ok([])])
+    },
+  )
+}
+
+pub fn locked_git_metadata_and_notices_share_one_inflation_test() -> Nil {
+  let entry =
+    manifest.SbomEntry(
+      name: "dep",
+      version: "1.0.0",
+      requirements: [],
+      provenance: manifest.GitProvenance(
+        repo: "https://github.com/example/dep",
+        commit: "abcdef",
+        path: None,
+      ),
+    )
+  list.each(
+    [
+      #("root licence", [
+        notice.NoticeFile("LICENSE", "root licence"),
+        notice.NoticeFile("NOTICE", "attribution"),
+      ]),
+      #(" \t\r\n", [
+        notice.NoticeFile("NOTICE", "attribution"),
+        notice.NoticeFile("legal/COPYING", "nested licence"),
+      ]),
+    ],
+    fn(test_case) {
+      let #(root_licence, expected) = test_case
+      with_tar_gz(
+        [
+          #("dep-abcdef/gleam.toml", <<
+            "name = \"dep\"\nversion = \"1.0.0\"\nlicences = [\"MIT\"]\n":utf8,
+          >>),
+          #("dep-abcdef/LICENSE", bit_array.from_string(root_licence)),
+          #("dep-abcdef/NOTICE", <<"attribution":utf8>>),
+          #("dep-abcdef/legal/COPYING", <<"nested licence":utf8>>),
+        ],
+        fn(bytes) {
+          let clients =
+            notice.Clients(
+              ..notice.default_clients(),
+              fetch_git_archive: fn(_, _) { Ok(bytes) },
+            )
+          // Count real zlib initialisations across metadata and both notice
+          // passes, not just the initial archive preparation or fetch calls.
+          let #(outcome, inflations) =
+            with_inflation_count(fn() {
+              notice.locked_metadata_and_notices(entry, clients)
+            })
+          let assert Ok(#(metadata, notices)) = outcome
+          should.equal(metadata.licences, ["MIT"])
+          should.equal(notices, Ok(expected))
+          should.equal(inflations, 1)
+          Nil
+        },
+      )
+    },
+  )
+}
+
+pub fn archive_download_fixture_counts_repeated_worker_requests_test() -> Nil {
+  let bytes = <<"archive":utf8>>
+  list.each([0, 1, 2], fn(expected_count) {
+    let #(_, count) =
+      with_archive_downloads(bytes, fn(url) {
+        let assert Ok(archive_request) = request.to(url)
+        let inputs = list.take(["first", "second"], expected_count)
+        let outcomes =
+          network.fetch(inputs, fn(input) { input }, fn(_) {
+            notice.fetch_tarball(request.map(
+              archive_request,
+              bit_array.from_string,
+            ))
+          })
+        should.equal(outcomes, list.map(inputs, fn(_) { Ok(Ok(bytes)) }))
+        Nil
+      })
+    should.equal(count, expected_count)
+    Nil
+  })
+}
 
 pub fn tar_preparation_enforces_exact_byte_limit_test() {
   list.each([63, 64, 65], fn(size) {

@@ -1,0 +1,6 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### Notices reuse each locked source download.
+
+The `notices` command reads metadata and licence files from one download per locked Hex or Git package, including with `--no-cache`. Archive bytes stay inside the package worker; only extracted notice text passes to the next stage. Hex metadata reads select only `metadata.config`, without extracting the other outer archive members. Checksum checks, notice order, and fallback sources are unchanged."""
