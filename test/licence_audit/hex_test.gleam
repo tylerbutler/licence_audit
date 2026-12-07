@@ -81,7 +81,7 @@ pub fn decode_archive_metadata_rejects_invalid_terms_test() {
   })
 }
 
-pub fn decode_archive_metadata_preserves_source_link_order_test() {
+pub fn decode_archive_metadata_sorts_links_by_label_test() {
   let input =
     "{<<\"licenses\">>, [<<\"MIT\">>]}.\n"
     <> "{<<\"links\">>, ["
@@ -92,8 +92,8 @@ pub fn decode_archive_metadata_preserves_source_link_order_test() {
     hex.package_metadata_from_archive(bit_array.from_string(input))
 
   should.equal(metadata.links, [
-    #("Website", "https://example.com"),
     #("Repository", "https://github.com/example/package"),
+    #("Website", "https://example.com"),
   ])
 }
 

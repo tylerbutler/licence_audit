@@ -1,0 +1,6 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### SBOM metadata keeps repository links and package identities correct.
+
+The `sbom` command uses bitbucket.org for local Bitbucket repository links and rejects duplicate locked package names even when there are no local dependencies. Hex archive links are sorted by label, so reproducible CycloneDX output does not depend on archive link order."""
