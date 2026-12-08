@@ -156,13 +156,13 @@ licence_audit vulns [--flags]
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colorize output: auto\|always\|never (default auto; alias: --colour) |
+| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colour mode (default auto; alias: --colour) |
 | `--config=<PATH>` | `PATH` |  | Read configuration from PATH |
-| `--format=<text\|json>` | `text\|json` | `text` | Output format: text\|json (default text) |
+| `--format=<text\|json>` | `text\|json` | `text` | Output format (default text) |
 | `--ignore-config` | `BOOL` | `false` | Ignore configuration files |
 | `--manifest=<PATH>` | `PATH` |  | Read manifest from PATH |
 | `--quiet` | `BOOL` | `false` | Suppress progress output (alias: -q) |
-| `--scope=<prod\|all>` | `prod\|all` | `all` | Dependency scope: prod\|all (production only or all dependencies) |
+| `--scope=<prod\|all>` | `prod\|all` | `all` | Dependencies to include: production only, or all (default all) |
 | `--verbose` | `BOOL` | `false` | Show detailed progress output (alias: -v) |
 <!-- cli-referencestop -->
 

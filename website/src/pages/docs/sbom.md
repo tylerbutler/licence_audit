@@ -306,7 +306,7 @@ Both stdout and `--output=PATH` use pretty-printed JSON. When writing a file,
 stdout stays empty.
 
 <!-- cli-reference -->
-Generate a CycloneDX 1.6 or SPDX 2.3 JSON SBOM from manifest.toml. Does not evaluate licence policy. Includes all dependencies; CycloneDX records their scope. JSON output stays plain in every color mode.
+Generate a CycloneDX 1.6 or SPDX 2.3 JSON SBOM from manifest.toml. Does not evaluate licence policy. Includes all dependencies; CycloneDX records their scope. JSON output never contains colour codes.
 
 **Usage:**
 
@@ -319,8 +319,8 @@ licence_audit sbom [--flags]
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `--cache-dir=<DIR>` | `DIR` |  | Use DIR as the application cache root for all cache families |
-| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colorize output: auto\|always\|never (default auto; alias: --colour) |
-| `--format=<cyclonedx-json\|spdx-json>` | `cyclonedx-json\|spdx-json` | `cyclonedx-json` | Output format: cyclonedx-json or spdx-json |
+| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colour mode (default auto; alias: --colour) |
+| `--format=<cyclonedx-json\|spdx-json>` | `cyclonedx-json\|spdx-json` | `cyclonedx-json` | Output format (default cyclonedx-json) |
 | `--licence-text` | `BOOL` | `false` | Embed canonical SPDX text (alias: --license-text); CycloneDX only, offline requires usable pinned text in the cache |
 | `--manifest=<PATH>` | `PATH` |  | Read manifest from PATH |
 | `--no-cache` | `BOOL` | `false` | Bypass the on-disk caches |

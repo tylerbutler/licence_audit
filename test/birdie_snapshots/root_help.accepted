@@ -20,8 +20,7 @@ FLAGS:
     --cache-dir=<DIR>            Use DIR as the application cache root for all
                                  cache families
 
-    --color=<auto|always|never>  Colorize output: auto|always|never (default
-                                 auto; alias: --colour)
+    --color=<auto|always|never>  Colour mode (default auto; alias: --colour)
 
     --config=<PATH>              Read configuration from PATH
 
@@ -35,8 +34,8 @@ FLAGS:
 
     --quiet                      Suppress progress output (alias: -q)
 
-    --scope=<prod|all>           Dependency scope: prod|all (production only or
-                                 all dependencies)
+    --scope=<prod|all>           Dependencies to include: production only, or
+                                 all (default all)
 
     --verbose                    Show detailed progress output (alias: -v)
 
@@ -44,7 +43,7 @@ FLAGS:
 
 SUBCOMMANDS:
     check                 Enforce selected checks: licences (default), vulns, or all.
-    notices               Generate a release-ready `THIRD_PARTY_NOTICES`-style file from locked dependencies.
+    notices               Generate a `THIRD_PARTY_NOTICES`-style file for a release from locked dependencies.
     report                Report Hex package licences without enforcing policy findings.
     sbom                  Generate a CycloneDX 1.6 or SPDX 2.3 JSON SBOM from manifest.toml.
     update                Review discovered licences and update [tools.licence_audit].

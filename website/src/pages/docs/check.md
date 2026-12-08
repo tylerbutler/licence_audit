@@ -417,16 +417,16 @@ licence_audit check [--flags]
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `--cache-dir=<DIR>` | `DIR` |  | Use DIR as the application cache root for all cache families |
-| `--checks=<licences\|vulns\|all>` | `licences\|vulns\|all` | `licences` | Select checks: licences\|vulns\|all (default licences); licences and all require a licence policy |
-| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colorize output: auto\|always\|never (default auto; alias: --colour) |
+| `--checks=<licences\|vulns\|all>` | `licences\|vulns\|all` | `licences` | Checks to run (default licences); licences and all require a licence policy |
+| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colour mode (default auto; alias: --colour) |
 | `--config=<PATH>` | `PATH` |  | Read configuration from PATH |
-| `--format=<text\|json>` | `text\|json` | `text` | Output format: text\|json (default text) |
+| `--format=<text\|json>` | `text\|json` | `text` | Output format (default text) |
 | `--ignore-config` | `BOOL` | `false` | Ignore configuration files |
 | `--manifest=<PATH>` | `PATH` |  | Read manifest from PATH |
 | `--no-cache` | `BOOL` | `false` | Bypass the on-disk caches |
 | `--quiet` | `BOOL` | `false` | Suppress progress output (alias: -q) |
-| `--scope=<prod\|all>` | `prod\|all` | `all` | Dependency scope: prod\|all (production only or all dependencies) |
+| `--scope=<prod\|all>` | `prod\|all` | `all` | Dependencies to include: production only, or all (default all) |
 | `--verbose` | `BOOL` | `false` | Show detailed progress output (alias: -v) |
-| `--vuln-block-unknown` | `BOOL` |  | Fail on advisories whose severity is unknown (true or false overrides config; default false; requires --checks=vulns or --checks=all) |
-| `--vuln-severity=<low\|medium\|high\|critical>` | `low\|medium\|high\|critical` |  | Minimum blocking vulnerability severity: low\|medium\|high\|critical (overrides config; default high; requires --checks=vulns or --checks=all) |
+| `--vuln-block-unknown` | `BOOL` |  | Fail on advisories with unknown severity (default false; true or false overrides config; requires --checks=vulns or --checks=all) |
+| `--vuln-severity=<low\|medium\|high\|critical>` | `low\|medium\|high\|critical` |  | Minimum severity that fails the check (default high; overrides config; requires --checks=vulns or --checks=all) |
 <!-- cli-referencestop -->

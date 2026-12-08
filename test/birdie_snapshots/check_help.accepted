@@ -20,19 +20,16 @@ FLAGS:
     --cache-dir=<DIR>                           Use DIR as the application cache
                                                 root for all cache families
 
-    --checks=<licences|vulns|all>               Select checks:
-                                                licences|vulns|all (default
+    --checks=<licences|vulns|all>               Checks to run (default
                                                 licences); licences and all
                                                 require a licence policy
 
-    --color=<auto|always|never>                 Colorize output:
-                                                auto|always|never (default auto;
+    --color=<auto|always|never>                 Colour mode (default auto;
                                                 alias: --colour)
 
     --config=<PATH>                             Read configuration from PATH
 
-    --format=<text|json>                        Output format: text|json
-                                                (default text)
+    --format=<text|json>                        Output format (default text)
 
     --help                                      Print help information
 
@@ -45,23 +42,20 @@ FLAGS:
     --quiet                                     Suppress progress output (alias:
                                                 -q)
 
-    --scope=<prod|all>                          Dependency scope: prod|all
-                                                (production only or all
-                                                dependencies)
+    --scope=<prod|all>                          Dependencies to include:
+                                                production only, or all (default
+                                                all)
 
     --verbose                                   Show detailed progress output
                                                 (alias: -v)
 
-    --vuln-block-unknown                        Fail on advisories whose
-                                                severity is unknown (true or
-                                                false overrides config; default
-                                                false; requires --checks=vulns
-                                                or --checks=all)
+    --vuln-block-unknown                        Fail on advisories with unknown
+                                                severity (default false; true or
+                                                false overrides config; requires
+                                                --checks=vulns or --checks=all)
 
-    --vuln-severity=<low|medium|high|critical>  Minimum blocking vulnerability
-                                                severity:
-                                                low|medium|high|critical
-                                                (overrides config; default high;
-                                                requires --checks=vulns or
-                                                --checks=all)
+    --vuln-severity=<low|medium|high|critical>  Minimum severity that fails the
+                                                check (default high; overrides
+                                                config; requires --checks=vulns
+                                                or --checks=all)
 

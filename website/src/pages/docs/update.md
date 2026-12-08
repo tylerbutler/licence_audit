@@ -181,7 +181,7 @@ licence_audit update [--flags]
 |------|------|---------|-------------|
 | `--allow=<SPDX,...>` | `SPDX,...` |  | Replace the allow list with comma-separated SPDX expressions; an empty value clears it, omission preserves it |
 | `--cache-dir=<DIR>` | `DIR` |  | Use DIR as the application cache root for all cache families |
-| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colorize output: auto\|always\|never (default auto; alias: --colour) |
+| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colour mode (default auto; alias: --colour) |
 | `--config=<PATH>` | `PATH` |  | Read configuration from PATH |
 | `--deny=<SPDX,...>` | `SPDX,...` |  | Replace the deny list with comma-separated SPDX expressions; an empty value clears it, omission preserves it |
 | `--dry-run` | `BOOL` | `false` | Print discovered licences and the proposed policy edit without writing; no terminal required |
