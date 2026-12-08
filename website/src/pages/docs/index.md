@@ -1,49 +1,47 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Quick start
-description: Install licence_audit, inspect your locked dependencies, create a policy, and enforce the policy.
+description: Install licence_audit, inspect your locked dependencies, create a policy, and enforce it.
 ---
 
-`licence_audit` is a small CLI that tells you what your Gleam project's
-locked dependencies bring with them. It starts from `manifest.toml`, downloads
-each locked Hex archive, verifies its checksum, and reads its declared
-licences. From that scan, it reports and enforces a licence policy, creates
-CycloneDX or SPDX SBOMs and third-party notices, and checks OSV.dev for known
-vulnerabilities.
+`licence_audit` is a small CLI that checks the locked dependencies of a Gleam
+project. It reads `manifest.toml`, downloads each locked Hex archive, verifies
+its checksum, and reads its declared licences. From that scan, it can:
 
-This page takes you from install to a CI gate. The command pages that follow
-explain each step in full.
+- report and enforce a licence policy,
+- create CycloneDX or SPDX SBOMs and a third-party notices file,
+- find known vulnerabilities through OSV.dev.
+
+This page takes you from installation to a CI gate. The command pages give
+the full details of each step.
 
 ## Install
 
-Download the self-contained archive for your platform from the
-[releases][releases] page. Extract the archive and put `licence_audit` on your
-`PATH`. These Queso-built executables include the Erlang runtime. You do not
-have to install Erlang/OTP on the target machine. Use these native binaries
-for CI to avoid a separate OTP requirement.
+Download the archive for your platform from the [releases][releases] page.
+Extract it and put `licence_audit` on your `PATH`. The executable includes
+the Erlang runtime, so you do not have to install Erlang/OTP.
 
-With [mise][mise], install directly from the `github:` provider:
+With [mise][mise], install from the `github:` backend:
 
 ```sh
 mise use -g github:tylerbutler/licence_audit@latest
 ```
 
-To pin a version, replace `latest` with an exact release tag (`vX.Y.Z`).
-Choose a tag from the [latest published release][latest-release]. mise selects
-the self-contained archive for your operating system and architecture.
-You do not need Erlang/OTP.
+mise selects the archive for your operating system and architecture. To pin
+a version, replace `latest` with a release tag (`vX.Y.Z`) from the
+[latest published release][latest-release].
 
-If you already run Erlang, the release also provides an escript. **The
-escript needs Erlang/OTP 28 or later for all commands.** On OTP 27, the VM can fail to load
-it with `corrupt atom table` and exit `127`, before any command runs. This
-unsupported-runtime failure is outside the
-[CLI exit-code contract](/docs/compatibility#exit-codes-and-output-streams).
-For source build instructions, refer to [DEV.md][dev].
+The release also includes an escript for systems that already have Erlang.
+**The escript needs Erlang/OTP 28 or later.** On OTP 27, the VM can fail to
+load it with `corrupt atom table` and exit `127` before any command runs.
+This failure is outside the [exit-code contract](/docs/usage#exit-codes).
+For CI, use the self-contained executable. To build from source, refer to
+[DEV.md][dev].
 
 ## Standard workflow
 
-Once the executable is on your `PATH`, the workflow has three steps. First,
-look at what you have. Next, decide what you accept. Then let CI enforce it.
+The workflow has three steps. First, look at your dependencies. Next, decide
+which licences you accept. Then let CI enforce your decision.
 
 ```sh
 # 1. Create manifest.toml and report the dependency tree
@@ -57,50 +55,35 @@ licence_audit update
 licence_audit check
 ```
 
-The first step is safe to repeat: `licence_audit report` shows policy findings
-without enforcing them and returns exit code `0` when the scan completes. An
-incomplete licence report caused by unavailable or invalid package metadata
-returns `2`. The last step
-is different: `check` runs the same scan, but also returns `1` when it finds a
-policy violation.
+`report` shows policy findings but does not enforce them, so you can run it
+at any time. It returns `0` when the scan completes, and `2` when it cannot
+get valid metadata for a package. `check` runs the same scan and also returns
+`1` when it finds a policy violation. A bare `licence_audit` runs the same
+report as `licence_audit report`.
 
-A bare `licence_audit` runs the same non-enforcing report. Both forms accept
-the same scan options. Use `licence_audit --help` to show help without
-reading project files, opening caches, or making network calls.
-
-See [configuration discovery](/docs/configuration#discovery) for how the
-manifest selects the project and policy file.
-
-Reports, `check`, and `vulns` include all locked dependencies by default.
-Use `--scope=prod` to select production dependencies, including shared
-transitive dependencies:
+By default, `report`, `check`, and `vulns` include all locked dependencies,
+and `notices` includes only production dependencies. Use `--scope=prod` or
+`--scope=all` to change this:
 
 ```sh
-licence_audit --scope=prod
 licence_audit check --scope=prod
-licence_audit vulns --scope=prod
-licence_audit notices --scope=all
 ```
 
-`notices` defaults to production scope; `--scope=all` adds development
-dependencies. `sbom` always keeps the full graph. See the
-[scope migration notes](/docs/compatibility#pre-10-dependency-scope-migration)
-if you used `--prod-only` or `--include-dev`.
+See [dependency scope](/docs/configuration#dependency-scope) for the rules,
+and [configuration discovery](/docs/configuration#discovery) to audit a
+project in another directory.
 
-## Optional GitHub Actions usage
+## Run in GitHub Actions
 
-Use mise in GitHub Actions to install the same native binary as a local
-install. We recommend native binaries for CI because they include the Erlang
-runtime. For a Gleam project, set up Gleam first so `manifest.toml` exists.
-The example selects OTP 28 for the job instead of relying on the project's
-OTP version.
+Use mise to install the same self-contained executable in CI. The
+`setup-gleam` action installs Gleam and downloads the dependencies, so
+`manifest.toml` exists before the audit runs.
 
-Replace `vX.Y.Z` below with the tag from the
-[latest published release][latest-release].
-Keep an exact tag in CI and update it after testing a newer release. mise's
-[GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html#verification)
-checks release digests or published checksums and verifies available GitHub
-artifact attestations. It does not require a release to have attestations.
+Replace `vX.Y.Z` with the tag of the [latest published release][latest-release].
+Keep an exact tag in CI, and change it after you test a newer release. The
+mise [GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html#verification)
+checks release digests or published checksums. It also verifies GitHub
+artifact attestations when a release has them.
 
 ```yaml
 name: licence audit
@@ -116,9 +99,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: tylerbutler/actions/setup-gleam@v1
-      - uses: erlef/setup-beam@v1
-        with:
-          otp-version: "28"
       - uses: jdx/mise-action@v3
         with:
           install: false
@@ -131,83 +111,18 @@ jobs:
 
 | Command | What it does |
 |---|---|
-| [`check`](/docs/check) | Report metadata and enforce the licence policy. Returns a nonzero exit code for violations. |
+| [`check`](/docs/check) | Report metadata and enforce the licence policy. Returns `1` for violations. |
 | [`notices`](/docs/notices) | Create a third-party licence notices file for a release. Does not evaluate policy. |
-| [`report`](/docs/report) | Report licences and policy findings without enforcing them. Explicit form of the default report. |
-| [`sbom`](/docs/sbom) | Create a CycloneDX 1.6 JSON SBOM. Does not evaluate policy. |
+| [`report`](/docs/report) | Report licences and policy findings without enforcing them. The bare command runs the same report. |
+| [`sbom`](/docs/sbom) | Create a CycloneDX 1.6 or SPDX 2.3 JSON SBOM. Does not evaluate policy. |
 | [`update`](/docs/update) | Select licences and write a policy to `gleam.toml`. |
 | [`vulns`](/docs/vulns) | Report known vulnerabilities from OSV.dev. Does not evaluate policy. |
 
-### Flag values and aliases
-
-Use `--flag=value` or `--flag value` for flags that take a value.
-For example, `licence_audit sbom --output -v` writes to a file named `-v`;
-it does not enable verbose output. Values can contain `=`, and you can use
-`--output=--colour` for a file named `--colour`.
-
-Help shows value names such as `--output=<PATH>` and permitted values such
-as `--scope=<prod|all>`. Replace the placeholder with your value; do not type
-the angle brackets. Boolean flags need no value, but you can use
-`--quiet=true` or `--quiet=false` to set a Boolean value.
-
-Use `-h`, `-q`, and `-v` as options for help, quiet output, and verbose output.
-Use `--colour` as an alias for `--color`. These aliases keep their literal
-text when you supply them as flag values. Do not use a `--` separator or
-positional arguments.
-
-## Output, colours, and exit codes
-
-Reports and gate verdicts go to **stdout**. Progress, warnings, and operational
-errors go to **stderr**. `--quiet` hides INFO and WARN messages, but never errors.
-Rows use indentation to show the dependency tree. Each row starts with a
-status symbol:
-
-| Glyph | Meaning |
-|---|---|
-| `✓` | Policy permits the licence (`check` only) |
-| `✗` | Policy denies the licence (`check` only) |
-| `?` | No policy evaluated, or status unknown |
-| `~` | Finding accepted by a scoped policy exception |
-| `·` | Command skips the package (non-Hex source) |
-
-Use `--color` or `--colour` to control colour. The permitted values are `auto`,
-`always`, and `never`. See [environment variables](/docs/environment#colour-selection)
-for precedence, empty-value behavior, and separate stdout/stderr detection.
-The same policy controls report colours, help, and stderr progress messages,
-including warnings and deferred errors, on every command.
-
-SBOM JSON and notice payloads stay plain in every color mode, including
-`always`. Use `--help` or `-h` with any command. `--version` is available only
-at the root.
-
-The command uses these exit codes:
-
-| Code | Meaning |
-|---|---|
-| `0` | Successful completion. Report-only policy violations and vulnerabilities do not fail the command. |
-| `1` | Enforced check failure. |
-| `2` | Invalid usage or an input, config, manifest, network, decode, or artifact-generation error that prevents completion, including incomplete licence metadata, non-interactive `update`, and `update` edit/write failures. |
-| `130` | `update` cancelled by the user. |
-
-Individual advisory details and default SBOM dependency enrichment are optional:
-their failures warn but can still exit `0`. Required metadata and OSV batch
-failures exit `2`. See the [partial-result rules](/docs/compatibility#exit-codes-and-output-streams)
-for the command-specific exceptions and release impact.
-
-## Compatibility
-
-From version 1.0.0, the CLI and configuration follow the
-[compatibility policy](/docs/compatibility). Read it for versioning rules,
-stable interfaces, output guarantees, and exceptions for correctness fixes.
-Gleam modules and human-readable report formatting are not supported
-integration interfaces.
-
-## Network and caching
-
-The first scan downloads each locked archive; later scans read a shared cache.
-When a request fails, the CLI retries within fixed limits. See
-[network and caching](/docs/network-and-caching) for retry limits, cache
-locations, expiry rules, and CI cache setup.
+For flag syntax, output streams, status symbols, colour, and exit codes, see
+[usage and output](/docs/usage). For retry limits and cache setup, see
+[network and caching](/docs/network-and-caching). From version 1.0.0, the CLI
+and configuration follow the [compatibility policy](/docs/compatibility). To
+move scripts from 0.x, see [upgrading to 1.0](/docs/upgrading).
 
 ## Set up with an AI agent
 
@@ -217,8 +132,8 @@ Install the setup skill with [APM][apm]:
 apm install tylerbutler/licence_audit/.apm/skills/setup-licence-audit
 ```
 
-This installs the setup skill, not the executable or repository development
-skills. Ask your agent:
+This installs the setup skill only, not the executable or the repository
+development skills. Ask your agent:
 
 > Set up licence_audit for local licence and vulnerability checks in this
 > project. Preserve the existing policy and tool versions. Do not change CI.
@@ -227,45 +142,44 @@ To include CI, add:
 
 > Also enforce the same licence policy and vulnerability threshold in CI.
 
-The skill adds CI only when requested. You make the licence approval decisions.
-For manual CI setup, install a fixed release and run `licence_audit check`
-against a policy committed to version control.
+You make the licence approval decisions.
+
+## Licence data
+
+Licence audits cover locked Hex packages. Packages from other sources stay in
+the tree and show as skipped. Reports, checks, and `update` read the
+`licenses` field in the `metadata.config` file of each locked archive. The
+archive checksum must match `outer_checksum` in `manifest.toml`. These
+commands never use the licences from the Hex API instead.
+
+The command exits `2` if the checksum is missing, invalid, or different, if
+the archive cannot be read, or if the required metadata is missing or
+invalid. An empty licence list is valid metadata: the policy decides its
+result. Run `gleam deps download` to create a lockfile with checksums. The
+`vulns` command needs only package names and versions, not checksums.
+
+These declarations describe the locked release. They do not replace a legal
+review or a check of the licence text in the source files.
 
 ## Troubleshooting
 
-- **Manifest not found:** run `gleam deps download` to create `manifest.toml`.
-- **Hex request fails:** retry or reuse cached entries without `--no-cache`.
-  Required metadata failures still make a licence report incomplete.
-- **Unsupported SBOM source:** `sbom` requires valid Hex/GitHub package URLs or
-  validated local path metadata and publication evidence. `--offline` does not
-  bypass source validation or required evidence checks.
-- **OSV.dev unavailable:** vulnerability commands need access to `api.osv.dev`.
-  Advisory responses are not cached.
-- **No colours in automated output:** use `--color=always` to force ANSI codes
-  or `--color=never` for plain text. `--colour` is an alias.
-
-Licence audits cover locked Hex packages. Non-Hex sources remain in the tree
-and are identified as skipped. Reports, licence checks, and update discovery
-use the `licenses` declarations in the locked archive's `metadata.config`.
-The checksum must match `outer_checksum` in `manifest.toml`.
-
-A missing or invalid checksum, checksum mismatch, unreadable archive, or
-missing or invalid required metadata returns exit code `2`. An empty declared
-licence list is valid metadata; licence policy evaluation decides its verdict.
-Run `gleam deps download` to create a lockfile with checksums. The standalone
-`vulns` command needs package identities, not archive checksums.
-
-These declarations describe the locked release. They do not replace a legal
-review or an inspection of licence text in source files.
+- **Manifest not found:** run `gleam deps download` in the project root to
+  create `manifest.toml`.
+- **Hex request fails:** run the command again. Do not use `--no-cache`, so
+  that the command can use cached metadata. If required metadata is still
+  unavailable, the report is incomplete and the command exits `2`.
+- **SBOM rejects a source:** `sbom` supports Hex, GitHub, and local path
+  sources. Local packages need valid metadata and publication evidence, also
+  with `--offline`. See [supported sources](/docs/sbom#supported-sources).
+- **OSV.dev unavailable:** vulnerability commands need access to
+  `api.osv.dev`. licence_audit does not cache advisories.
+- **No colour in CI logs:** use `--color=always` to force colour, or
+  `--color=never` for plain text.
 
 ## Root usage and flags
 
-This section is generated from the CLI. Use `licence_audit --help` for the
-options available in your installed version.
-
-`--help` and `-h` show help for the root command or a subcommand, for example
-`licence_audit sbom -h`. `--version` belongs to the root command:
-use `licence_audit --version`, not `licence_audit sbom --version`.
+This section is generated from the CLI. Run `licence_audit --help` for the
+options in your installed version.
 
 <!-- cli-reference -->
 Report locked dependency licences by default, or select a command. Use --help (alias: -h) for help.

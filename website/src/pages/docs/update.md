@@ -4,10 +4,10 @@ title: update
 description: Select the discovered licences and write a policy to your Gleam configuration.
 ---
 
-Use `update` to create or change a policy. It reads locked licence metadata
-and writes your choices to `[tools.licence_audit]` in the selected TOML file.
-Without policy edit flags, it shows an interactive picker with the current
-allow and deny entries preselected.
+Use `update` to create or change a policy. It reads the licence metadata of
+the locked dependencies, and writes your choices to `[tools.licence_audit]`
+in the selected TOML file. Without edit flags, it opens an interactive
+picker with the current `allow` and `deny` entries preselected.
 
 ```sh
 licence_audit update
@@ -15,154 +15,130 @@ licence_audit update
 
 ## Non-interactive edits
 
-Use `--allow` or `--deny` to change policy from a script or CI job. These
-options do not require a terminal or open the picker.
+Use `--allow` or `--deny` to change the policy from a script or a CI job.
+These flags do not open the picker, so they do not need a terminal.
 
 ```sh
 licence_audit update --allow=MIT,Apache-2.0 --deny=GPL-3.0-only
 ```
 
-A supplied list replaces that list. An omitted list keeps its current value.
+A flag replaces its list, and `update` keeps the list that you do not give.
 Use an empty value to clear a list:
 
 ```sh
-# Replace allow and preserve deny.
+# Replace allow and keep deny.
 licence_audit update --allow=MIT,ISC
-# Clear deny and preserve allow.
+# Clear deny and keep allow.
 licence_audit update --deny=
 ```
 
-Comma-separated entries must be valid SPDX expressions. Spaces around entries
-are removed. A whitespace-only value or an empty entry inside a non-empty list,
-such as `--allow=MIT,,ISC`, is invalid and exits `2` without writing.
-The command also rejects invalid existing configuration before discovery;
-replacement flags do not repair it.
+Each comma-separated entry must be a valid SPDX expression. The command
+removes spaces around entries. A value that contains only whitespace, or an
+empty entry in a non-empty list, such as `--allow=MIT,,ISC`, exits `2`
+without a write. If the existing configuration is invalid, `update` exits
+`2` before discovery. The edit flags do not repair it.
 
-The output lists discovered licences, licences in neither list, and the
-proposed allow and deny arrays. Uncovered licences do not block a write or
-change a successful exit code of `0`. Use [`check`](/docs/check) to enforce
-the policy.
+The output shows the discovered licences, the licences that are in neither
+list, and the proposed `allow` and `deny` arrays. Licences in neither list do
+not stop the write, and the command still exits `0`. Use
+[`check`](/docs/check) to enforce the policy.
 
 ## Preview without writing
 
-Use `--dry-run` to discover licences and show the proposed edit without
-changing or creating the policy file. No terminal is required.
+Use `--dry-run` to discover licences and show the proposed edit, without a
+change to the policy file. It does not need a terminal.
 
 ```sh
 # Preview the current lists.
 licence_audit update --dry-run
-# Preview a replacement allow list and an empty deny list.
+# Preview a new allow list and an empty deny list.
 licence_audit update --dry-run --allow=MIT,Apache-2.0 --deny=
 ```
 
-Dry-run uses the same validation, replacement, and empty-list rules. It
-validates the TOML edit and checks for concurrent policy changes, but does
-not create a temporary policy file or attempt replacement. The preview shows
-the two policy arrays; it does not print unrelated settings or exceptions.
-Discovery can still use the metadata cache. Add `--no-cache` to bypass it.
+A dry run uses the same validation and list rules. It also validates the
+TOML edit and checks for policy changes by other processes. It does not
+create a temporary file or replace the target. The preview shows the two
+policy arrays, but not unrelated settings or exceptions. Discovery can use
+the metadata cache: add `--no-cache` to skip it.
 
 ## Update process
 
-See [configuration discovery](/docs/configuration#discovery) for policy
-selection and the [write target](/docs/configuration#update-write-target).
+`update` writes to the [write target](/docs/configuration#update-write-target):
+the file from `--config`, or the `gleam.toml` beside the manifest.
 
-1. Without policy edit flags or an enabled `--dry-run`, `update` checks that
-   stdin and stdout are interactive terminals.
-2. It validates the target's TOML, policy, and exceptions.
-3. It resolves the dependency tree and reads licence declarations from
-   checksum-verified locked Hex archives.
-4. It applies supplied lists, preserving omitted lists. In interactive mode,
-   it shows a list of the licences. Existing allow and deny
-   entries are preselected. Deny takes precedence if both lists match an entry.
-   Equivalent SPDX spellings share one choice; custom reference case stays distinct.
-5. It reads and validates the target again. If the allow or deny list changed
-   during discovery or selection, it exits `2` with a conflict message.
-   The newer file stays intact. Rerun `update` to review those rules.
-6. It writes the result to the selected target, or prints a dry-run preview.
-   Existing comments, formatting, and edits to unrelated settings stay intact.
+1. Without edit flags or `--dry-run`, `update` checks that stdin and stdout
+   are interactive terminals. If they are not, it writes one error to stderr
+   and exits `2`. It does this before it reads the configuration or the
+   manifest, opens the cache, or makes network requests.
+2. It validates the TOML, the policy, and the exceptions of the target.
+3. It resolves the dependency tree and reads the licence declarations from
+   the [locked Hex archives](/docs#licence-data). If the metadata is not
+   available or not valid, it exits `2` before the picker or the write.
+4. It applies the edit flags. In interactive mode, it shows the licences,
+   with the current `allow` and `deny` entries preselected. If both lists
+   match an entry, `deny` takes precedence. Equivalent SPDX spellings share
+   one choice. Custom references with different case stay separate. If you
+   cancel the picker, `update` exits `130`.
+5. It reads and validates the target again. If the `allow` or `deny` list
+   changed during discovery or selection, it exits `2` with a conflict
+   message, and keeps the newer file. Run `update` again to review the
+   rules.
+6. It writes the result to the target, or prints the dry-run preview. It
+   keeps comments, formatting, and unrelated settings.
 
-For labels that fail SPDX expression parsing, `update` shows the raw text
-above the picker or in the non-interactive output with an explanation. It
-excludes these labels from selectable allow and deny entries, including the
-bulk-selection keys. To accept a reviewed
-invalid label, add an
+If you accept the selection without changes, `update` keeps the original
+lists, including overlaps, so no verdict changes. To start a new selection,
+clear or change the preselected entries.
+
+A successful write exits `0`. Metadata discovery, configuration, TOML edit,
+and file read or write failures exit `2`.
+
+### Invalid licence labels
+
+If a label is not a valid SPDX expression, `update` shows the raw text and
+an explanation, above the picker or in the non-interactive output. It does
+not offer the label as an `allow` or `deny` entry, also with the
+bulk-selection keys. The command does not convert informal labels, such as
+`Apache 2.0`, into SPDX identifiers. To accept a reviewed label, add an
 [`invalid-licence-expression` exception](/docs/check#invalid-upstream-licence-labels)
-for the exact package/version and raw text. The command does not convert informal
-labels such as `Apache 2.0` into SPDX identifiers. Valid expressions with CRLF
-token whitespace remain selectable.
+for the exact package, version, and raw text. Valid expressions with CRLF
+whitespace between tokens stay selectable.
 
-Use `--config=PATH` to select an alternate target:
+### Exceptions
 
-```sh
-licence_audit update --config=policies/project.toml
-```
+`update` keeps [scoped policy exceptions](/docs/check#scoped-policy-exceptions)
+and their comments. It does not create, renew, or remove them. Malformed
+exceptions cause exit code `2` before the picker or the write. To find stale
+entries, read the exception summary of a report, and then remove the entries
+from the configuration.
 
-`update` creates a missing policy section in a valid default or explicit target.
-It can create a missing target file if the parent directory exists. It rejects
-malformed TOML or invalid policy before fetching metadata or showing the picker.
-It also rejects a target beneath an existing non-directory before these steps.
-To change the starting selection, clear or change the preselected entries.
-If you accept the selection without changes, the original allow and deny lists
-are kept, including overlaps. This prevents an empty allow list from changing
-the verdict for unrelated licences.
-See [update migration](/docs/configuration#update-migration) for the removal of
-`update --ignore-config`.
+### Empty allow list
 
-`update` preserves [scoped policy exceptions](/docs/check#scoped-policy-exceptions)
-and their comments. It does not create, renew, or remove review decisions.
-Malformed exception configuration returns exit code 2 before the interactive
-selection or write. Use the audit report to find stale entries and remove
-them from the configuration.
+`update` saves an empty `allow` list, for example for a deny-only policy.
+It then warns that you must add `allow` rules before you run `check` or
+`check --checks=all`, because licence checks need a non-empty `allow` list.
+`check --checks=vulns` and reports work without one. `--quiet` hides the
+warning together with the other progress output.
 
-Successful writes exit `0`. Metadata discovery, configuration, TOML edit, and
-file read/write failures exit `2`.
+## File safety
 
-Discovery shares the [immutable metadata cache](/docs/network-and-caching#caching) with licence
-reports, checks, and reproducible SBOMs. A cold cache requires larger archive
-downloads. Missing checksums, checksum mismatches, and invalid or missing
-archive metadata stop discovery before the picker or write. API licences
-cannot replace this evidence.
+`update` writes a complete temporary file in the configuration directory,
+and then replaces the original file in one atomic operation. It keeps the
+file permissions and owner. If the write fails, the original file does not
+change. If the process is stopped by force, a `*.licence-audit-*.tmp` file
+can stay beside the original file.
 
-An empty `allow` selection is saved, including a deny-only policy. `update`
-warns that you must add allow rules before running `check` or `check --checks=all`.
-Those commands require a non-empty allow list and otherwise exit `2`.
-Vulnerability-only checks (`check --checks=vulns`) do not require an allow list.
-Report-only use remains available. `--quiet` suppresses the warning with other
-progress output.
+On macOS, `update` cannot copy access control lists (ACLs). If the target
+has an ACL, or if the ACL check fails, `update` exits `2` and does not
+replace the file.
 
-The command writes a complete temporary file in the configuration directory
-before an atomic replacement. It preserves file permissions and ownership.
-A failed write leaves the original intact; forced termination can leave a
-`*.licence-audit-*.tmp` file beside it.
+On Windows, `update` replaces the file atomically through Windows
+PowerShell. The temporary file gets the owner, group, and access rules of
+the existing file before the command writes content to it. A new policy
+file gives access only to the current user.
 
-On macOS, `update` cannot copy access control lists (ACLs). It uses the native
-ACL listing to check the destination before writing. If an ACL is present or
-the check fails, it exits `2` without replacing the original file. Its contents,
-permissions, ownership, and access rules stay intact.
-
-On Windows, replacement uses `MoveFileExW` through Windows PowerShell. Existing
-owner, group, and access rules apply to the temporary file from creation,
-before content is written. New policy files allow access only to the current
-user. Timed-out helpers are terminated and awaited before temporary-file cleanup.
-The command does not use OTP's non-atomic Windows rename.
-
-## Terminal requirement
-
-The picker requires a TTY. Explicit `--allow` or `--deny` edits and enabled
-`--dry-run` do not:
-
-- Without these options, it exits `2` if stdin or stdout is non-interactive.
-  It prints one diagnostic to stderr before reading configuration or the
-  manifest, opening the cache, or making network requests.
-- It exits `130` if you cancel the picker.
-
-> **Note:** If you use the escript, Erlang/OTP **28 or later** is required
-> for all commands, not only interactive `update`. Unsupported OTP versions
-> can fail before any command runs. The self-contained native binaries bundle
-> the runtime. See the [installation requirements](/docs#install).
-
-After you create a policy, enforce it with [`licence_audit
-check`](/docs/check).
+The escript needs Erlang/OTP 28 or later for all commands. See
+[install](/docs#install).
 
 ## Flags
 

@@ -67,8 +67,8 @@ in your installed version, run `licence_audit --help` or
 `licence_audit <command> --help`.
 
 If your scripts use removed flags, read the migration notes for
-[`--allow` and `--deny`](https://licence-audit.tylerbutler.com/docs/compatibility#migration-before-10)
-or for [`--prod-only` and `--include-dev`](https://licence-audit.tylerbutler.com/docs/compatibility#pre-10-dependency-scope-migration).
+[`--allow` and `--deny`](https://licence-audit.tylerbutler.com/docs/upgrading#policy-flags)
+or for [`--prod-only` and `--include-dev`](https://licence-audit.tylerbutler.com/docs/upgrading#removed-flags).
 
 ## Documentation
 
@@ -77,7 +77,7 @@ documentation. After your first run, the website explains each command in full, 
 
 - [Quick start](https://licence-audit.tylerbutler.com/docs)
 - [Licence reports](https://licence-audit.tylerbutler.com/docs/report)
-- [GitHub Actions](https://licence-audit.tylerbutler.com/docs#optional-github-actions-usage)
+- [GitHub Actions](https://licence-audit.tylerbutler.com/docs#run-in-github-actions)
 - [Licence policy and checks](https://licence-audit.tylerbutler.com/docs/check)
 - [Create a policy](https://licence-audit.tylerbutler.com/docs/update)
 - [SBOMs](https://licence-audit.tylerbutler.com/docs/sbom)
