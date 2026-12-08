@@ -1,19 +1,15 @@
 ---
 import Terminal from "./Terminal.astro";
 
-/** A hand-authored `licence_audit vulns` report so the status colours stay
- *  semantically honest (DESIGN.md: The Report-Truth Rule) — the affected
- *  package reads as denied, the clean count as passing, never flat grey. */
+/** A hand-authored `licence_audit vulns` report in the CLI's real format (see
+ *  test/birdie_snapshots/vulns_descriptive_report.accepted). The status
+ *  colours stay semantically honest (DESIGN.md: The Report-Truth Rule): the
+ *  affected package and HIGH severity read as denied, the clean count as
+ *  passing. The box borders are padded for the raw text width. */
 ---
 
 <Terminal title="licence_audit — vulns">
-  <pre class="vout" aria-label="Example licence_audit vulns output"><span class="vl"><span class="ps">$</span> licence_audit vulns</span>
-<span class="vl vl--blank"> </span>
-<span class="vl">  <span class="hit">✗ tls_native</span> <span class="dim">0.5.0</span></span>
-<span class="vl">    <span class="dim">└─ GHSA-7f4c-9m2q-x8vp</span>  <span class="sev">high</span>   DoS via malformed handshake</span>
-<span class="vl vl--skip">  · legacy_helper  skipped (path dep)</span>
-<span class="vl vl--blank"> </span>
-<span class="vl">  16 checked · <span class="aff">1 affected</span> · <span class="cln">15 clean</span></span></pre>
+  <pre class="vout" aria-label="Example licence_audit vulns output"><span class="vl"><span class="ps">$</span> licence_audit vulns</span><span class="vl vl--blank"> </span><span class="vl"><span class="dim">╭─</span> Vulnerabilities · OSV.dev <span class="dim">───────────────────────╮</span></span><span class="vl"><span class="dim">│</span> <span class="hit">tls_nif</span> <span class="dim">0.5.0</span>  [prod]                             <span class="dim">│</span></span><span class="vl"><span class="dim">│</span>   <span class="sev">[HIGH    ]</span>  <span class="dim">GHSA-7f4c-9m2q-x8vp</span>  Handshake DoS. <span class="dim">│</span></span><span class="vl"><span class="dim">╰───────────────────────────────────────────────────╯</span></span><span class="vl vl--sum">Checked 16 packages: <span class="aff">1 with vulnerabilities</span>, <span class="cln">15 clean</span>. Skipped 1 unsupported source(s): local_dep</span></pre>
 </Terminal>
 
 <style>
@@ -30,6 +26,9 @@ import Terminal from "./Terminal.astro";
   .vl--blank {
     line-height: 0.9;
   }
+  .vl--sum {
+    white-space: pre-wrap;
+  }
   .ps {
     color: var(--pink-bright);
     font-weight: 700;
@@ -39,14 +38,11 @@ import Terminal from "./Terminal.astro";
     font-weight: 700;
   }
   .sev {
-    color: var(--term-warn);
+    color: var(--term-deny);
     font-weight: 700;
   }
   .dim {
     color: var(--term-dim);
-  }
-  .vl--skip {
-    color: var(--term-muted);
   }
   .aff {
     color: var(--term-deny);
@@ -55,14 +51,11 @@ import Terminal from "./Terminal.astro";
     color: var(--term-pass);
   }
 
-  /* Narrow phones: wrap the advisory description instead of hiding the
-     verdict behind a horizontal scroll. */
+  /* Narrow phones: shrink the type. The box stays intact and scrolls; the
+     summary line wraps. */
   @media (max-width: 30rem) {
     .vout {
       font-size: 0.8rem;
-    }
-    .vl {
-      white-space: pre-wrap;
     }
   }
 </style>

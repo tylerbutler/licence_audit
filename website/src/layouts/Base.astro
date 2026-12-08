@@ -16,13 +16,13 @@ interface Props {
 const {
   title = "licence_audit: audit your Gleam dependencies",
   description =
-    "A small CLI that reports licence metadata, creates a CycloneDX SBOM, and checks your Gleam project's locked dependencies for known vulnerabilities.",
+    "A small CLI that reports licence metadata, creates CycloneDX or SPDX SBOMs, and checks your Gleam project's locked dependencies for known vulnerabilities.",
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const socialImage = new URL("/og.png", Astro.site);
 const socialImageAlt =
-  "licence_audit: check your Gleam dependencies. Licence policy, CycloneDX SBOMs, and known vulnerabilities in one CLI.";
+  "licence_audit: check your Gleam dependencies. Licence policy, CycloneDX and SPDX SBOMs, and known vulnerabilities in one CLI.";
 ---
 
 <!doctype html>

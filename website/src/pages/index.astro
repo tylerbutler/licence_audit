@@ -36,8 +36,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: tylerbutler/actions/setup-gleam@v1
-      - uses: tylerbutler/actions/setup-licence-audit@v1
-      - run: licence_audit check`;
+      - uses: jdx/mise-action@v3
+        with:
+          install: false
+      - run: mise exec github:tylerbutler/licence_audit@vX.Y.Z -- licence_audit check
+        env:
+          MISE_GITHUB_TOKEN: \${{ github.token }}`;
 
 const quickStart = `# 1. resolve deps so manifest.toml exists
 gleam deps download
@@ -60,13 +64,13 @@ const checks = [
     id: "sbom",
     icon: "package",
     title: "SBOM",
-    body: "The same scan also describes your dependencies for other tools. <code>sbom</code> creates a CycloneDX 1.6 or SPDX 2.3 document with package URLs, SHA-256 hashes, declared licences, and the dependency graph. With <code>--reproducible</code>, the same lockfile always gives the same bytes.",
+    body: "The same scan also describes your dependencies for other tools. <code>sbom</code> creates a CycloneDX 1.6 or SPDX 2.3 document with package URLs, SHA-256 hashes, declared licences, and the dependency graph. With <code>--reproducible</code>, the same inputs and tool version always give the same bytes.",
   },
   {
     id: "vulns",
     icon: "bug",
     title: "Known vulnerabilities",
-    body: "A permitted licence does not make a package safe. <code>vulns</code> asks OSV.dev for advisories about your Hex and GitHub dependencies. In <code>check</code>, <code>--vuln-severity</code> sets the severity that fails CI. Advisories with unknown severity do not cause a failure.",
+    body: "A permitted licence does not make a package safe. <code>vulns</code> asks OSV.dev for advisories about your Hex and GitHub dependencies. <code>check --checks=all</code> fails CI when an advisory reaches the severity that you set with <code>--vuln-severity</code>. By default, advisories with unknown severity do not cause a failure.",
   },
 ] as const;
 
@@ -95,7 +99,7 @@ const trust = [
   {
     icon: "zap",
     title: "Self-contained executable",
-    body: "Queso-built executables include the Erlang runtime. You do not have to install Erlang on the target machine or CI runner.",
+    body: "Prebuilt executables include the Erlang runtime. You do not have to install Erlang on your machine or CI runner.",
   },
   {
     icon: "checkCheck",
@@ -105,7 +109,7 @@ const trust = [
   {
     icon: "refresh",
     title: "Reproducible SBOMs",
-    body: "<code>--reproducible</code> uses a content hash for the serial number and <code>SOURCE_DATE_EPOCH</code> for the timestamp. The same input produces the same output.",
+    body: "<code>--reproducible</code> uses a content hash for the serial number and <code>SOURCE_DATE_EPOCH</code> for the timestamp. The same inputs and tool version produce the same output.",
   },
   {
     icon: "gitBranch",
@@ -152,8 +156,9 @@ const trust = [
       <div class="hero__demo">
         <HeroTerminal />
         <p class="hero__demo-cap">
-          This <code>check</code> example finds a denied licence, an unknown
-          licence, and a skipped path dependency. It returns exit code 1.
+          This <code>check</code> example finds a denied licence, a licence
+          that is not in the allow list, and a skipped Git dependency. It
+          returns exit code 1.
         </p>
       </div>
     </div>
@@ -164,7 +169,7 @@ const trust = [
     <div class="container">
       <header class="sec-head">
         <h2 id="workflow-h">Turn a dependency report into a CI gate.</h2>
-        <p>Look, decide, then enforce. Each step builds on the one before it.</p>
+        <p>Look, decide, then enforce.</p>
       </header>
 
       <ol class="steps">

@@ -40,7 +40,7 @@ export function renderOpenGraphImage() {
     ${text("GLEAM SUPPLY-CHAIN AUDITING", sans, 18, 66, 166, "#993365", 540)}
     ${text("Check your Gleam", display, 56, 64, 252, "#281e27", 580)}
     ${text("dependencies.", display, 64, 64, 326, "#993365", 580)}
-    ${text("Licence policy. CycloneDX SBOMs.", sans, 27, 66, 396, "#51434e", 570)}
+    ${text("Licence policy. CycloneDX and SPDX SBOMs.", sans, 27, 66, 396, "#51434e", 570)}
     ${text("Known vulnerabilities. One CLI.", sans, 27, 66, 436, "#51434e", 570)}
 
     <rect x="676" y="190" width="460" height="290" rx="16" fill="#1e1720"/>
