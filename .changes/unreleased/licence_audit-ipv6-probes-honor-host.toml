@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### IPv6 probes honor host cooldowns before sending requests.
-
-Licence and vulnerability metadata requests and archive downloads now respect rate-limit responses from the initial IPv6 HEAD probe. If the requested delay exceeds the remaining retry-wait budget, no real request is sent. The one-second probe bound and command-scoped IPv4 fallback are unchanged."""

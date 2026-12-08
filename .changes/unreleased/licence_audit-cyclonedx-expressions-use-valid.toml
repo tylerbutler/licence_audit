@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### CycloneDX expressions use valid SPDX identifiers.
-
-The `sbom` command checks licence and exception identifiers in their respective positions before emitting an SPDX expression. Invalid or unrecognised declarations remain `license.name` entries. Valid custom licence references keep their original case, and licence policy matching is unchanged."""

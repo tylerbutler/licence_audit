@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Notices report native file errors without crashing.
-
-The `notices` command now reports unrecognized native file errors with their original detail. Known POSIX errors and file-type detection stay unchanged."""

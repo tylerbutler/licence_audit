@@ -1,7 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = '''
-#### Archive connection setup timeouts keep their error type.
-
-Archive downloads report a timeout even when the connection exits before the readiness wait expires. Other connection failures retain their diagnostics.
-'''

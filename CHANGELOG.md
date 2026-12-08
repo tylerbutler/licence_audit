@@ -1,5 +1,117 @@
 # licence_audit changelog
 
+## v1.0.0-rc.6 - 2026-12-08
+
+### Fixed
+
+#### Advisory detail failures preserve first-seen order.
+
+Vulnerability checks now report advisory detail failures in the order that OSV first returns the advisory IDs, including scans with more than 32 distinct IDs. The first operational error in JSON output follows the same order, and repeated IDs are fetched only once.
+
+#### Archive connection setup timeouts keep their error type.
+
+Archive downloads report a timeout even when the connection exits before the readiness wait expires. Other connection failures retain their diagnostics.
+
+#### Audit progress counts respect the selected dependency scope.
+
+The licence audit progress count now excludes development dependencies with `--scope=prod`. With `--scope=all`, it still counts all locked Hex packages. Reports and policy enforcement are unchanged.
+
+#### Checks reject incomplete lockfile dependency graphs.
+
+All `check --checks` selections now return exit code 2 and name the missing target when a root or transitive dependency is not locked. The full graph is checked before scope filtering or network requests, so `--scope=prod` cannot hide an invalid development dependency. Empty dependency graphs remain valid, and vulnerability-only checks still work without archive checksums.
+
+#### Concurrent network workers keep the selected address family.
+
+Network workers retain all verified IPv6 hosts and cannot undo IPv4 fallback during a command. Each pending fallback warning is consumed once, without losing a newer warning.
+
+#### CycloneDX vector ratings use their own severity.
+
+`sbom --vulns` now calculates each CVSS vector rating independently instead of copying the package's highest severity to every vector. A differing OSV advisory severity appears in a separate rating without a vector. Vulnerability gates still use the applicable package severity, and advisories without vectors retain their severity-only rating.
+
+#### CycloneDX expressions use valid SPDX identifiers.
+
+The `sbom` command checks licence and exception identifiers in their respective positions before emitting an SPDX expression. Invalid or unrecognised declarations remain `license.name` entries. Valid custom licence references keep their original case, and licence policy matching is unchanged.
+
+#### Early connection refusals retain their cause.
+
+Requests preserve connection refusals that occur before the request worker starts waiting. The configured retry policy applies, and an exhausted request counts as one host failure instead of bypassing the host cutoff.
+
+#### Hex and OSV responses accept nullable optional fields.
+
+Licence reports and vulnerability checks now treat explicit JSON `null` in nullable optional metadata as missing data. Invalid non-null values and required fields still produce errors.
+
+#### Invalid command-line text reports a usage error.
+
+Arguments with invalid or incomplete UTF-8 now stop with a clear diagnostic and exit code 2 instead of crashing. Valid Unicode arguments and empty escript argument lists remain supported.
+
+#### IPv4 fallback warnings apply to all requests in the command.
+
+The warning no longer names only Hex and OSV requests. It also describes fallback for repository metadata, notice URLs, and archive downloads. Network and retry behavior are unchanged.
+
+#### IPv6 probes honor host cooldowns before sending requests.
+
+Licence and vulnerability metadata requests and archive downloads now respect rate-limit responses from the initial IPv6 HEAD probe. If the requested delay exceeds the remaining retry-wait budget, no real request is sent. The one-second probe bound and command-scoped IPv4 fallback are unchanged.
+
+#### Mutable Hex metadata expires at the correct time.
+
+Licence reports refresh cached Hex metadata when its timestamp is in the future or its age reaches seven days. Immutable metadata and stale-cache fallback remain unchanged.
+
+#### Notices report native file errors without crashing.
+
+The `notices` command now reports unrecognized native file errors with their original detail. Known POSIX errors and file-type detection stay unchanged.
+
+#### Notices reuse each locked source download.
+
+The `notices` command reads metadata and licence files from one download per locked Hex or Git package, including with `--no-cache`. Archive bytes stay inside the package worker; only extracted notice text passes to the next stage. Hex metadata reads select only `metadata.config`, without extracting the other outer archive members. Checksum checks, notice order, and fallback sources are unchanged.
+
+#### Notices use less memory for dependency scopes.
+
+The `notices` command resolves each package scope before preparing its workers. Large manifests no longer copy the full scope map into every task; production and development assignments and output order stay unchanged.
+
+#### OSV range bounds no longer depend on event order.
+
+Vulnerability reports and checks now apply equal-version OSV range events in a consistent order. Fixed bounds exclude the matching version, and last-affected bounds include it but exclude later versions, even when an introduction has the same version.
+
+#### Production dependency paths keep production roots.
+
+With `--scope=all`, text and JSON licence reports now keep production packages under their production roots, even when a development route is shorter or comes first alphabetically. Failed licence checks retain the correct production tree instead of a passing development tree. Paths through non-Hex dependencies remain intact.
+
+#### Progress metadata values use unambiguous quoting.
+
+Plain metadata tokens stay unquoted. Empty values and values with spaces, equals signs, quotes, backslashes, or control whitespace are quoted and escaped so each log record stays on one line.
+
+#### Reproducible SBOMs select archive root metadata correctly.
+
+Git source archives now use the root gleam.toml from flat archives or archives with one common wrapper directory, including paths with leading ./ segments. Nested metadata files, directories, and symbolic links no longer interfere with root metadata selection.
+
+Sparse archive entries are rejected before metadata or file extraction. Small archives can no longer use sparse-file headers to allocate contents beyond the archive byte limit.
+
+#### Requests keep package and advisory identifiers in their URL segments.
+
+Hex metadata, OSV advisory, and notice archive requests now encode special characters in package names, versions, advisory IDs, and repository commits. Normal request paths stay unchanged.
+
+#### Root notices no longer hide bundled nested licences.
+
+The `notices` command finds nested licence files when a package has a non-blank root `NOTICE` but no usable root licence. It keeps both the attribution and the bundled licence instead of using a repository or SPDX fallback.
+
+Previously cached source, repository, and final notice materials are refreshed so existing caches do not retain the incomplete selection. Pinned SPDX records and repository tag results remain reusable.
+
+#### SBOM metadata keeps repository links and package identities correct.
+
+The `sbom` command uses bitbucket.org for local Bitbucket repository links and rejects duplicate locked package names even when there are no local dependencies. Hex archive links are sorted by label, so reproducible CycloneDX output does not depend on archive link order.
+
+#### Scoped exceptions accept emitted GitHub package identities.
+
+Advisory exceptions accept normalized GitHub `#subpath` fragments and full uppercase or mixed-case commit hashes. Commit matching ignores hexadecimal letter case while subpath matching remains case-sensitive, so each exception stays limited to the reviewed package directory.
+
+#### SPDX fallback omits duplicate licence texts.
+
+Mixed-case declarations such as `mit` and `MIT` now share one canonical licence text. The first occurrence and identifier order are preserved, licence and exception roles stay distinct, and custom reference case is unchanged.
+
+#### Vulnerability commands accept explicit configuration without a policy section.
+
+`vulns` now accepts a valid explicit TOML file without `[tools.licence_audit]`, like `check --checks=vulns`. Missing or malformed files still fail. Licence-only and combined checks keep their policy requirements.
+
 ## v1.0.0-rc.5 - 2026-12-03
 
 ### Fixed
