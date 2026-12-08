@@ -16,12 +16,11 @@ USAGE:
         --scope=<prod|all> --verbose ]
 
 FLAGS:
-    --color=<auto|always|never>  Colorize output: auto|always|never (default
-                                 auto; alias: --colour)
+    --color=<auto|always|never>  Colour mode (default auto; alias: --colour)
 
     --config=<PATH>              Read configuration from PATH
 
-    --format=<text|json>         Output format: text|json (default text)
+    --format=<text|json>         Output format (default text)
 
     --help                       Print help information
 
@@ -31,8 +30,8 @@ FLAGS:
 
     --quiet                      Suppress progress output (alias: -q)
 
-    --scope=<prod|all>           Dependency scope: prod|all (production only or
-                                 all dependencies)
+    --scope=<prod|all>           Dependencies to include: production only, or
+                                 all (default all)
 
     --verbose                    Show detailed progress output (alias: -v)
 

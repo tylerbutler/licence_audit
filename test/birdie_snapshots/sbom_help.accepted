@@ -6,7 +6,7 @@ test_name: sbom_help_test
 ---
 Generate a CycloneDX 1.6 or SPDX 2.3 JSON SBOM from manifest.toml. Does not
 evaluate licence policy. Includes all dependencies; CycloneDX records their
-scope. JSON output stays plain in every color mode.
+scope. JSON output never contains colour codes.
 
 Command: sbom
 
@@ -20,11 +20,10 @@ FLAGS:
     --cache-dir=<DIR>                    Use DIR as the application cache root
                                          for all cache families
 
-    --color=<auto|always|never>          Colorize output: auto|always|never
-                                         (default auto; alias: --colour)
+    --color=<auto|always|never>          Colour mode (default auto; alias:
+                                         --colour)
 
-    --format=<cyclonedx-json|spdx-json>  Output format: cyclonedx-json or
-                                         spdx-json
+    --format=<cyclonedx-json|spdx-json>  Output format (default cyclonedx-json)
 
     --help                               Print help information
 

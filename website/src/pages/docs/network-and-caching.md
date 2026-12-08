@@ -1,100 +1,105 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Network and caching
-description: Retry limits for Hex and OSV.dev requests, and the shared cache that lets later scans skip downloads.
+description: Timeouts and retry limits for Hex and OSV.dev requests, and the shared cache that lets later scans skip downloads.
 ---
 
 Each scan needs package data from Hex and, for vulnerability checks, from
-OSV.dev. This page explains how the CLI handles failed requests, and how it
-keeps results so that later scans do not repeat the downloads.
+OSV.dev. This page tells how the CLI handles failed requests, and how it
+keeps results so that later scans do not download them again.
 
-## Network retries
+## Network requests
 
-For Hex API and publication requests, the CLI permits one retry. For OSV batch
-and advisory requests, it permits two retries. These limits apply to rate limits,
-transient server errors, timeouts, and known connection failures. TLS verification,
-invalid input, and decode errors do not cause retries. Archive downloads keep
-their existing transport behavior.
+Each Hex API request attempt times out after 5 seconds. Each archive
+download has a total deadline of 30 seconds, including connection setup.
+Network errors include the request URL and the available DNS, connection,
+or TLS details for IPv4 and IPv6.
 
-Each logical request has a total retry-wait budget of 30 seconds, separate from
-its per-attempt network timeout. The CLI honors usable `Retry-After` values
-(seconds or HTTP dates) and `x-ratelimit-reset` deadlines. If a deadline requires
-more than the remaining budget, the request fails without an early retry.
-Without a usable deadline, retries wait one second, then two seconds.
+### Retries
 
-After three consecutive logical requests exhaust their attempts with timeout
-or connection failures, the CLI stops new requests to that service host for
-the rest of the command. Successful responses reset the failure count; rate
-limits do not increase it. Hex package and publication requests share a count,
-as do OSV batch and advisory requests. A new command resets the counts.
+The CLI retries a failed Hex API or publication request one time. It retries
+a failed OSV batch or advisory request up to two times. It retries only after
+rate limits, temporary server errors, timeouts, and known connection
+failures. It does not retry after TLS verification, invalid input, or decode
+errors. Archive downloads do not use these retry limits.
 
-Required network failures leave coverage incomplete and return exit code `2`.
-Optional SBOM enrichment and individual advisory-detail failures keep their
-existing warnings and fallback behavior.
+Each request can wait for a total of 30 seconds between attempts. This limit
+does not include the timeout of each attempt. The CLI obeys usable
+`Retry-After` values (seconds or HTTP dates) and `x-ratelimit-reset`
+deadlines. If a deadline is later than the remaining wait time, the request
+fails without an early retry. Without a usable deadline, the CLI waits one
+second, then two seconds.
+
+After three requests in a row fail all their attempts with a timeout or a
+connection failure, the CLI stops sending new requests to that service for
+the rest of the command. A successful response resets the count. A rate
+limit does not add to it. Hex package and publication requests share one
+count, and OSV batch and advisory requests share another. Each command
+starts with new counts.
+
+If a required request fails, the result is incomplete and the command exits
+`2`. Some data is optional; see [exit codes](/docs/usage#exit-codes).
 
 ## Caching
 
-`licence_audit` stores cache families below one application root.
-See [environment variables](/docs/environment#cache-selection) for default
-paths, Windows fallback, and precedence. Use `--cache-dir=DIR`
-to select a root for metadata, locked-source metadata, notice materials, and
-SPDX text. An explicit root takes precedence over environment discovery.
-Use `--no-cache` to bypass reads and writes without deleting entries.
-Do not combine enabled `--no-cache` with `--cache-dir`; this is a usage error
-(exit `2`). See the [usage migration notes](/docs/compatibility#pre-10-usage-migration).
-Licence reports, `check`, and `update` share the immutable metadata cache with
-`sbom --reproducible`. Each key includes the package name, locked version, and
-archive checksum. These entries do not expire. The first scan downloads each
-locked tarball, which is larger than an API response; later scans reuse its
-verified metadata.
+`licence_audit` keeps all its caches below one root directory. See
+[cache selection](/docs/environment#cache-selection) for the default
+location. Use `--cache-dir=DIR` to select a different root.
 
-Optional API enrichment for default SBOMs and notices uses separate
-`name@version` entries with a 7-day lifetime. API licences do not determine
-licence report, check, or update results. `--no-cache` bypasses both entry types
-and still requires checksum verification for licence scans.
+Use `--no-cache` to skip cache reads and writes. It does not delete stored
+entries, and licence scans still verify checksums. You cannot use
+`--no-cache` with `--cache-dir`: the command exits `2`. `--no-cache=false`
+is permitted with `--cache-dir`.
 
-The cache is shared across projects and commands. Concurrent commands can
-share the cache. In CI, restore and save the
-cache directory between jobs, for example with `actions/cache`,
-`--cache-dir=.hex-cache`, and `.hex-cache/` as the path to save. Use
-`--verbose` to see cache hits and misses.
+All projects and commands share the cache, and concurrent commands can use
+it at the same time. In CI, save and restore the cache directory between
+jobs, for example with `actions/cache`, `--cache-dir=.hex-cache`, and
+`.hex-cache/` as the path to save. Use `--verbose` to see cache hits and
+misses.
 
-The root contains versioned family directories:
+### Cache contents
 
-- `hex-v2/`: Hex API metadata and checksum/commit-keyed locked-source metadata.
-- `notices-v3/`: package and source materials, including repository resolutions.
-- `spdx-v1/`: pinned SPDX indexes and canonical licence/exception text.
-- `publication-v1/`: verified Hex publication identities for local SBOM components.
+The root contains one versioned directory for each cache family:
 
-The versioned directories are internal storage details, not CLI options.
-Confirmed local publications do not expire. Confirmed unpublished results
-expire at 24 hours; offline runs require usable verification evidence.
-See the [local SBOM contract](/docs/sbom#publication-verification).
+- `hex-v2/`: Hex API metadata, and metadata from locked sources, keyed by
+  checksum or commit.
+- `notices-v3/`: licence materials for [`notices`](/docs/notices#caching),
+  including repository tag lookups.
+- `spdx-v1/`: pinned SPDX indexes, and licence and exception texts.
+- `publication-v1/`: Hex [publication checks](/docs/sbom#publication-verification)
+  for local SBOM components.
 
-Each family contains one JSON file for each entry. A command writes
-each entry to a temporary file and then renames it, so other commands never
-read a partial entry. You can copy the cache directory at any time. To clear
-the cache, delete the directory.
+These directory names are internal and can change.
 
-The cache fills on first use. `licence_audit` does not read or change old
-`.dets` or `.sqlite3` cache files. You can delete them. If `--cache-dir`
-points to a file, the command warns and continues without caching.
+Licence reports, `check`, `update`, and `sbom --reproducible` share the
+metadata from locked archives. Each key includes the package name, the
+locked version, and the archive checksum, so these entries do not expire.
+The first scan downloads each locked archive, which is larger than an API
+response. Later scans reuse the verified metadata.
 
-**Migration:** replace `--cache-path=.hex-cache/hex-v2` with
-`--cache-dir=.hex-cache`. The old flag is rejected. Compatible metadata and
-immutable materials remain usable in their existing versioned directories.
-Pinned SPDX entries in `notices-v3/` are copied into `spdx-v1/` on a hit.
-Other incompatible layouts are cache misses; no repair or deletion is required.
+Default SBOMs and notices also use optional metadata from the Hex API. These
+entries use `name@version` keys and expire after 7 days. API licences never
+change the results of reports, checks, or `update`.
 
-`licence_audit` caches each successful lookup when it completes. A later
-lookup failure keeps earlier entries, and the audit continues with the
-remaining packages. The cache excludes failed lookups. Failed archive
-downloads, checksum verification, or metadata decoding cannot fall back to API
-licences. Optional API enrichment can use an older API entry if a refresh fails.
+Repository tag lookups for notices, and checks that find a local package
+unpublished, expire after 24 hours. Other entries do not expire.
+`licence_audit` does not cache OSV advisories.
 
-If a cache operation fails, `licence_audit` continues the audit and writes a
-warning to stderr. It does not cache OSV advisories.
+### Failures
 
-Hex API network errors include the request URL and available DNS, connection,
-or TLS details for IPv4 and IPv6. API request timeout errors include the
-5000 ms limit. Archive downloads have a 30-second timeout.
+Each entry is one JSON file. A command writes the entry to a temporary file
+and then renames it, so other commands never read a partial entry. You can
+copy the cache directory at any time. To clear the cache, delete the
+directory.
+
+The CLI saves each successful lookup when it completes. It never saves a
+failed lookup. If a later lookup fails, the earlier entries stay, and the
+audit continues with the other packages. A corrupt entry counts as a miss.
+
+If a cache operation fails, the command writes a warning to stderr and
+continues without that cache. `--quiet` hides the warning. If `--cache-dir`
+points to a file, the command warns and runs without a cache.
+
+A failed archive download, checksum verification, or metadata decode cannot
+use API licences instead. Optional API metadata can use an older entry if a
+refresh fails.

@@ -607,7 +607,7 @@ fn report_format_flags(
     |> glint.flag_value_name("text|json")
     |> glint.flag_default("text")
     |> glint.flag_constraint(constraint.one_of(format_values))
-    |> glint.flag_help("Output format: text|json (default text)"),
+    |> glint.flag_help("Output format (default text)"),
   )
   next(fn(flags) {
     let assert Ok(value) = format(flags)
@@ -720,9 +720,7 @@ fn color_flag() -> glint.Flag(String) {
   glint.string_flag("color")
   |> glint.flag_value_name("auto|always|never")
   |> glint.flag_default("auto")
-  |> glint.flag_help(
-    "Colorize output: auto|always|never (default auto; alias: --colour)",
-  )
+  |> glint.flag_help("Colour mode (default auto; alias: --colour)")
 }
 
 fn no_cache_flag() -> glint.Flag(Bool) {
@@ -743,7 +741,9 @@ fn scope_flag(default: String) -> glint.Flag(String) {
   |> glint.flag_default(default)
   |> glint.flag_constraint(constraint.one_of(scope_values))
   |> glint.flag_help(
-    "Dependency scope: prod|all (production only or all dependencies)",
+    "Dependencies to include: production only, or all (default "
+    <> default
+    <> ")",
   )
 }
 
@@ -768,7 +768,7 @@ fn checks_flag() -> glint.Flag(String) {
   |> glint.flag_default("licences")
   |> glint.flag_constraint(constraint.one_of(check_values))
   |> glint.flag_help(
-    "Select checks: licences|vulns|all (default licences); licences and all require a licence policy",
+    "Checks to run (default licences); licences and all require a licence policy",
   )
 }
 
@@ -777,14 +777,14 @@ fn vuln_severity_flag() -> glint.Flag(String) {
   |> glint.flag_value_name("low|medium|high|critical")
   |> glint.flag_constraint(constraint.one_of(severity_values))
   |> glint.flag_help(
-    "Minimum blocking vulnerability severity: low|medium|high|critical (overrides config; default high; requires --checks=vulns or --checks=all)",
+    "Minimum severity that fails the check (default high; overrides config; requires --checks=vulns or --checks=all)",
   )
 }
 
 fn vuln_block_unknown_flag() -> glint.Flag(Bool) {
   glint.bool_flag("vuln-block-unknown")
   |> glint.flag_help(
-    "Fail on advisories whose severity is unknown (true or false overrides config; default false; requires --checks=vulns or --checks=all)",
+    "Fail on advisories with unknown severity (default false; true or false overrides config; requires --checks=vulns or --checks=all)",
   )
 }
 
@@ -939,7 +939,7 @@ fn sbom_vulns_flag() -> glint.Flag(Bool) {
 }
 
 const sbom_help =
-  "Generate a CycloneDX 1.6 or SPDX 2.3 JSON SBOM from manifest.toml. Does not evaluate licence policy. Includes all dependencies; CycloneDX records their scope. JSON output stays plain in every color mode."
+  "Generate a CycloneDX 1.6 or SPDX 2.3 JSON SBOM from manifest.toml. Does not evaluate licence policy. Includes all dependencies; CycloneDX records their scope. JSON output never contains colour codes."
 
 fn sbom_command() -> glint.Command(CliAction) {
   use <- glint.command_help(sbom_help)
@@ -956,7 +956,7 @@ fn sbom_command() -> glint.Command(CliAction) {
     glint.string_flag("format")
     |> glint.flag_value_name("cyclonedx-json|spdx-json")
     |> glint.flag_default("cyclonedx-json")
-    |> glint.flag_help("Output format: cyclonedx-json or spdx-json"),
+    |> glint.flag_help("Output format (default cyclonedx-json)"),
   )
   use license_text <- glint.flag(
     glint.bool_flag("licence-text")
@@ -1029,7 +1029,7 @@ fn sbom_command() -> glint.Command(CliAction) {
 }
 
 const notices_help =
-  "Generate a release-ready `THIRD_PARTY_NOTICES`-style file from locked dependencies. The output inventories each product, includes its applicable licence text, and preserves package-specific NOTICE attribution. Products with identical licence text are grouped so the shared text is emitted once. Each package's own source archive is used first; when it ships no licence text the command falls back to the declared repository (GitHub, Codeberg, or GitLab, at an immutable tag commit) and then to canonical SPDX License List text. A transient repository failure is non-fatal: it warns and continues to the SPDX fallback. Output stays plain in every color mode. Configuration reads only notices include/exclude settings; a missing notices section means no filters."
+  "Generate a `THIRD_PARTY_NOTICES`-style file for a release from locked dependencies. The file includes the licence text and NOTICE attribution of each package, and writes shared licence text once. Licence text comes from the package source archive, then the declared GitHub, Codeberg, or GitLab repository at the release tag, then the SPDX License List. Configuration supplies only the notices include and exclude filters."
 
 fn notices_command() -> glint.Command(CliAction) {
   use <- glint.command_help(notices_help)

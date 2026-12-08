@@ -1,21 +1,19 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Configuration
-description: Select the project configuration and understand explicit policy files.
+description: Select the project, the configuration file, and the dependency scope.
 ---
 
 ## Discovery
 
-`licence_audit` uses the directory that contains the selected manifest as the
-project root. Without `--manifest`, it reads `manifest.toml` in your current
-directory. With `--manifest=PATH`, it reads that path and uses its directory.
-With `--manifest=DIR`, it reads `DIR/manifest.toml` and uses `DIR` as the
-project root. Both forms use the same configuration and dependency paths.
-Relative manifest and configuration paths start from your current directory.
+The directory that contains the manifest is the project root. Without
+`--manifest`, `licence_audit` reads `manifest.toml` in the current directory.
+`--manifest=PATH` reads that file, and `--manifest=DIR` reads
+`DIR/manifest.toml`. Relative paths start from the current directory.
 
-The default configuration file is `gleam.toml` beside that manifest:
-`<project root>/gleam.toml`. The command does not search parent directories
-or fall back to your current directory's `gleam.toml`.
+The default configuration file is `gleam.toml` in the project root.
+`licence_audit` does not search parent directories for the manifest or the
+configuration file.
 
 ```sh
 # Read apps/server/manifest.toml and apps/server/gleam.toml
@@ -24,54 +22,42 @@ licence_audit check --manifest=apps/server/manifest.toml
 licence_audit check --manifest=apps/server
 ```
 
-If the manifest is missing, the error names its directory and suggests running
-`gleam deps download` or selecting another manifest with `--manifest=PATH`.
-Run `gleam deps download` in the project root to create the manifest.
-The command does not search parent directories for a manifest.
-Unreadable files and invalid manifest contents remain separate errors.
+If the manifest is missing, the error names the directory. Run
+`gleam deps download` in the project root to create the manifest, or select
+another manifest with `--manifest`.
 
-These commands use the same project-root rule, but read different settings:
+All commands use the same project root, but they read different settings:
 
 | Command | Configuration use |
 |---|---|
 | Bare invocation or `report` | Read `[tools.licence_audit]` for a policy preview. |
 | `check` | Read `[tools.licence_audit]` and enforce the policy. |
-| `update` | Read the existing policy, then select, replace, or preview its lists. |
-| `vulns` | Read policy exceptions for the advisory report; do not enforce licence rules. |
-| `notices` | Read `[tools.licence_audit.notices]` dependency filters; do not enforce licence rules. |
-| `sbom` | Read project metadata for the root component; do not read or enforce licence policy. |
+| `update` | Read the policy, then select, replace, or preview its lists. |
+| `vulns` | Read the exceptions for the advisory report. Do not enforce licence rules. |
+| `notices` | Read the `[tools.licence_audit.notices]` dependency filters. Do not enforce licence rules. |
+| `sbom` | Read project metadata for the root component. Do not read the licence policy. |
 
-If the default configuration file or policy section is absent, reporting can
-proceed without a policy. Licence-only and combined checks require a licence
-policy from the selected file. Vulnerability-only checks do not require one.
-`update` can create the section in the project's `gleam.toml`.
-Invalid configuration still causes an error.
-For an invalid SPDX expression in `allow` or `deny`, the diagnostic names the
-field and the exact parsed entry, including whitespace.
-To accept an invalid upstream label, add a reviewed
-[`invalid-licence-expression` exception](/docs/check#invalid-upstream-licence-labels)
-for its exact package/version and raw text. This exception does not make invalid
-entries valid in `allow` or `deny`.
+## Missing and invalid configuration
+
+If there is no configuration file or no `[tools.licence_audit]` section,
+reports run without a policy. Licence checks (`check` and
+`check --checks=all`) need a non-empty `allow` list, and exit `2` without
+one. Vulnerability-only checks and `vulns` do not need a licence policy.
+`update` can create the policy section.
+
+Invalid configuration always causes exit code `2`. If an `allow` or `deny`
+entry is not a valid SPDX expression, the error names the field and shows
+the entry as parsed, including whitespace. To accept an invalid label from a
+dependency, see
+[invalid upstream licence labels](/docs/check#invalid-upstream-licence-labels).
 
 ## Explicit configuration files
 
-On commands that accept `--config`, use it to select a different file instead
-of the default policy file:
+Use `--config` to read a different file instead of the default `gleam.toml`:
 
 ```sh
 licence_audit check --manifest=apps/server/manifest.toml --config=policies/server.toml
 ```
-
-For the default report, `report`, and licence-only or combined `check`,
-the explicit file must
-contain `[tools.licence_audit]`. A file without this section causes an error
-with exit code `2`. The error names the file and missing section.
-An empty section counts as present, but does not
-supply the licence rules that licence-only and combined checks require.
-`vulns` and `check --checks=vulns` accept a valid TOML file without this section
-and use the default vulnerability settings with no exceptions.
-Missing or malformed explicit files still cause exit code `2`.
-Both commands validate all supplied tool settings.
 
 ```toml
 [tools.licence_audit]
@@ -79,82 +65,89 @@ allow = ["MIT", "Apache-2.0"]
 deny = ["GPL-3.0-only"]
 ```
 
-`notices` reads only its filter settings. A valid TOML file without
-`[tools.licence_audit.notices]` means no filters; it does not require a licence
-policy section.
+The rules for an explicit file depend on the command:
 
-`update` can create `[tools.licence_audit]` in a valid explicit target without
-that section. It can also create a missing target file if its parent directory
-exists.
+- **Reports and licence checks:** the file must contain
+  `[tools.licence_audit]`. If it does not, the command exits `2`, and the
+  error names the file and the missing section. An empty section is valid,
+  but a licence check also needs a non-empty `allow` list.
+- **`vulns` and `check --checks=vulns`:** a valid TOML file without the
+  section gives the default vulnerability settings and no exceptions.
+- **`notices`:** reads only `[tools.licence_audit.notices]`. Without that
+  table, no filters apply.
+- **`update`:** can add the section to the file, or create the file. See
+  [update write target](#update-write-target).
+- **`sbom`:** does not accept `--config`.
 
-Selecting another configuration file does not change the project root.
-Dependency scope and project metadata still come from the `gleam.toml` beside
-the manifest. `sbom` does not accept `--config`; it uses that project's metadata.
+A missing or malformed explicit file always causes exit code `2`. Each
+command validates all the `[tools.licence_audit]` settings that the file
+contains, also the settings that it does not use.
 
-## Policy selection and ignoring configuration
+The selected file replaces the default file. Its rules do not add to the
+rules in `gleam.toml`. The project root does not change: dependency scope and
+project metadata still come from the `gleam.toml` beside the manifest.
 
-Reports and checks read `allow` and `deny` from the selected TOML file.
-Use `--config=policies/release.toml` to select an alternate policy.
-Edit the TOML file, use the `update` picker, or supply `update --allow=...`
-and `--deny=...` to change the lists.
-See [policy rules](/docs/check) for how the lists affect findings.
+To change the `allow` and `deny` lists, edit the file or use
+[`update`](/docs/update). See [define a policy](/docs/check#define-a-policy)
+for how the lists work.
 
-On read-only commands that accept `--ignore-config`, this option bypasses tool
-configuration reads, including exceptions and notices filters. Do not combine
-enabled `--ignore-config` with `--config`; the command rejects this pair with
-exit code `2`. Explicit `--ignore-config=false` permits `--config`.
-Ignoring configuration does not disable project metadata reads.
+## Ignore configuration
+
+On read-only commands, `--ignore-config` skips the tool settings, including
+exceptions and notices filters. It does not skip project metadata or the
+[dependency scope](#dependency-scope) checks.
 
 ```sh
 licence_audit --ignore-config
 ```
 
-This produces a licence report without policy findings. Licence-only and
-combined checks with `--ignore-config` return exit code `2` because licence
-enforcement requires a non-empty `allow` list from a policy file.
-Vulnerability-only checks can use `--ignore-config` without licence rules.
-Read-only commands do not change the selected file.
+This gives a licence report without policy findings. A licence check with
+`--ignore-config` exits `2`, because it has no policy to enforce. A
+vulnerability-only check works and uses only the values from the CLI flags.
+
+You cannot use `--ignore-config` with `--config`: the command exits `2`.
+`--ignore-config=false` is permitted with `--config`.
+
+## Dependency scope
+
+`--scope=prod` selects the production dependencies. These are the packages
+that you can reach from `[dependencies]` in the `gleam.toml` beside the
+manifest, including shared transitive packages. `--scope=all` adds the
+development dependencies. A package that you can reach from both sets is a
+production dependency.
+
+| Command | Default scope |
+|---|---|
+| Bare invocation, `report`, `check`, `vulns` | `all` |
+| `notices` | `prod` |
+| `sbom`, `update` | No `--scope` flag. `sbom` includes all locked dependencies and records the scope of each one. |
+
+Use `--scope=prod` when a check must ignore findings in tooling-only
+packages:
+
+```sh
+licence_audit check --checks=all --scope=prod
+```
+
+These rules apply to the `gleam.toml` beside the manifest:
+
+- A valid file without a `[dependencies]` table, or with an empty table, has
+  no production dependencies. With `--scope=prod`, there is nothing to audit.
+- If the file is missing, all direct dependencies in the lockfile are
+  production dependencies.
+- If the file cannot be read, is not valid TOML, or has a `dependencies`
+  value that is not a table, the command exits `2`. This also occurs with
+  `--ignore-config`.
 
 ## Update write target
 
 `update` writes to the file selected by `--config`, or to the `gleam.toml`
-beside the manifest if you omit `--config`. It creates a missing policy section
-in either target. A missing target file is a supported creation case if its
-parent directory exists.
+beside the manifest. It adds a missing policy section to either file. It
+creates a missing file if the parent directory exists.
 
-Before fetching metadata or showing the picker, `update` validates the target's
-TOML, existing policy, and exceptions. Invalid input causes exit code `2` and
-leaves the file intact. The picker preselects valid allow and deny entries; you
-can clear or change them. The command preserves unrelated settings, comments,
-exceptions, and permissions with an atomic replacement.
-
-For non-interactive edits, a supplied `--allow` or `--deny` replaces that list;
-an omitted flag preserves it. `--allow=` or `--deny=` clears the respective
-list. Empty entries inside a non-empty comma-separated list remain invalid.
-All entries must pass the same SPDX validation as configuration files.
-The command preserves exception entries and vulnerability settings.
-
-```sh
-# Create or update the policy in an alternate target.
-licence_audit update --config=policies/server.toml
-# Replace allow in that target and keep its deny list.
-licence_audit update --config=policies/server.toml --allow=MIT,Apache-2.0
-# Preview clearing deny without changing the file.
-licence_audit update --config=policies/server.toml --deny= --dry-run
-```
-
-Explicit edits and dry-run do not require a terminal. Dry-run validates and
-prints the proposed edit without changing or creating the target file.
-`update` reports discovered licences in neither list, but these licences do
-not prevent a successful write or cause a failed exit. Use `check` to enforce
-the saved policy. See [the update guide](/docs/update#non-interactive-edits)
-for the output and failure rules.
-
-## Update migration
-
-Remove `--ignore-config`, including `=true` and `=false`, from `update` commands.
-`update` has no alias for this flag. To start a new selection, clear the
-preselected entries in the picker, or supply `--allow=` and `--deny=` to clear
-both lists without a terminal. To initialize an existing target without a
-policy section, use `update --config=PATH`; no bypass flag is needed.
-Read-only commands keep `--ignore-config`.
+Before it gets metadata or opens the picker, `update` validates the target
+path, and the TOML, the policy, and the exceptions in the target. If they
+are not valid, for example if a part of the path is a file and not a
+directory, it exits `2` and does not change the file. It keeps unrelated settings,
+comments, exceptions, and file permissions. See [update](/docs/update) for
+the full process.

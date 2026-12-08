@@ -23,8 +23,7 @@ FLAGS:
     --cache-dir=<DIR>            Use DIR as the application cache root for all
                                  cache families
 
-    --color=<auto|always|never>  Colorize output: auto|always|never (default
-                                 auto; alias: --colour)
+    --color=<auto|always|never>  Colour mode (default auto; alias: --colour)
 
     --config=<PATH>              Read configuration from PATH
 

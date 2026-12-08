@@ -4,16 +4,12 @@ title: notices help
 file: ./test/licence_audit/output_snapshot_test.gleam
 test_name: notices_help_test
 ---
-Generate a release-ready `THIRD_PARTY_NOTICES`-style file from locked
-dependencies. The output inventories each product, includes its applicable
-licence text, and preserves package-specific NOTICE attribution. Products with
-identical licence text are grouped so the shared text is emitted once. Each
-package's own source archive is used first; when it ships no licence text the
-command falls back to the declared repository (GitHub, Codeberg, or GitLab, at
-an immutable tag commit) and then to canonical SPDX License List text. A
-transient repository failure is non-fatal: it warns and continues to the SPDX
-fallback. Output stays plain in every color mode. Configuration reads only
-notices include/exclude settings; a missing notices section means no filters.
+Generate a `THIRD_PARTY_NOTICES`-style file for a release from locked
+dependencies. The file includes the licence text and NOTICE attribution of each
+package, and writes shared licence text once. Licence text comes from the
+package source archive, then the declared GitHub, Codeberg, or GitLab repository
+at the release tag, then the SPDX License List. Configuration supplies only the
+notices include and exclude filters.
 
 Command: notices
 
@@ -26,8 +22,7 @@ FLAGS:
     --cache-dir=<DIR>            Use DIR as the application cache root for all
                                  cache families
 
-    --color=<auto|always|never>  Colorize output: auto|always|never (default
-                                 auto; alias: --colour)
+    --color=<auto|always|never>  Colour mode (default auto; alias: --colour)
 
     --config=<PATH>              Read configuration from PATH
 
@@ -44,8 +39,8 @@ FLAGS:
 
     --quiet                      Suppress progress output (alias: -q)
 
-    --scope=<prod|all>           Dependency scope: prod|all (production only or
-                                 all dependencies)
+    --scope=<prod|all>           Dependencies to include: production only, or
+                                 all (default prod)
 
     --verbose                    Show detailed progress output (alias: -v)
 

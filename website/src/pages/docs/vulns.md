@@ -4,144 +4,125 @@ title: vulns
 description: Report known vulnerabilities for your locked dependencies using the OSV.dev database. Does not evaluate licence policy.
 ---
 
-`vulns` queries [OSV.dev][osv] and lists each affected package with its OSV /
-GHSA / CVE identifiers, a severity bucket, and a one-line summary. It does
-**not** evaluate licence policy.
+`vulns` queries [OSV.dev][osv] for your locked dependencies. For each
+affected package, it lists the OSV, GHSA, or CVE identifiers, a severity,
+and a one-line summary. It does **not** evaluate the licence policy, and it
+does not fail when it finds a vulnerability.
 
 ```sh
 licence_audit vulns
 ```
 
+To fail a build on vulnerabilities, use
+[`check --checks=vulns`](/docs/check#fail-on-vulnerabilities).
+
 ## Report contents
 
-For each affected package, `vulns` shows its identifiers, severity, and a short
-summary. Severity is `critical`, `high`, `medium`, `low`, `none`, or `unknown`.
-For package-specific OSV scores, the command selects the affected entry for the
-queried package and locked version. It matches explicit versions and SemVer
-ranges. Other range types require OSV's enumerated versions; the command does not
-infer Git ancestry from commit hashes. Scores for another package or version do
+The severity is `critical`, `high`, `medium`, `low`, `none`, or `unknown`.
+The command first uses the OSV scores for the queried package and its
+locked version. It matches explicit versions and SemVer ranges. For other
+range types, it needs the versions that OSV lists: it does not get Git
+ancestry from commit hashes. Scores for a different package or version do
 not apply.
 
-Without matching package-specific scores, the command uses the advisory's
-`database_specific.severity`, then its top-level CVSS vectors. The report ends
-with the numbers of checked, affected, and clean packages.
+Without matching package scores, the command uses the
+`database_specific.severity` of the advisory, if it recognises the value.
+If not, it uses the top-level CVSS vectors of the advisory. In all cases,
+if OSV gives more than one vector, the highest known severity applies.
 
-A valid CVSS score of `0.0` has severity `none`, not `low` or `unknown`.
-It remains in the report but never blocks a selected vulnerability gate, even with
-`--vuln-block-unknown`. When OSV supplies multiple vectors, the highest known
-severity applies. A recognised `database_specific.severity` remains authoritative
-for the top-level fallback.
+A valid CVSS score of `0.0` has severity `none`, not `low` or `unknown`. The
+advisory stays in the report, but it never fails a vulnerability check, also
+with `--vuln-block-unknown`.
 
-A vulnerability does not make `vulns` fail. Exit codes:
+The report ends with the numbers of checked, affected, and clean packages,
+and lists the skipped sources.
 
-- `0`: the scan completes, with or without findings.
-- `2`: an input, configuration, manifest, or OSV batch network or decode
-  error.
+## Exit codes and failures
 
-If the request for one advisory fails, the report keeps the advisory ID with
-unknown severity and a warning. The command still exits `0`. The severity is
-then incomplete. Network diagnostics include the request URL and transport
-reason, such as a DNS, connection, TLS, or timeout error.
+- `0`: the scan completed, with or without findings.
+- `2`: an input, configuration, or manifest error, or a failed or invalid
+  OSV batch response.
+
+If the request for one advisory fails, the report shows the advisory ID with
+unknown severity, and the command writes a warning. The command still exits
+`0`, but the severity information is incomplete. Network errors include the
+request URL and the cause, such as a DNS, connection, TLS, or timeout
+error.
+
+## Queries
 
 The command queries Hex and GitHub dependencies. It skips other sources and
-lists them at the end. It gets advisories through HTTPS and does **not** cache
-them.
+lists them at the end of the report. It gets advisories through HTTPS and
+does **not** cache them, so it does not accept `--no-cache` or
+`--cache-dir`.
 
-Initial OSV requests contain at most 1,000 queries each. The CLI keeps input
-order and follows each result's pagination, with a limit of 32 pages per query.
-If a later batch or page fails, the command returns an error instead of partial
-coverage. OSV requests use the shared [network retry limits](/docs/network-and-caching#network-retries).
+Each OSV batch request contains at most 1,000 queries. The CLI keeps the
+order of the input and follows the pagination of each result, up to 32 pages
+for each query. If a later batch or page fails, the command exits `2` and
+does not report partial coverage. OSV requests use the shared
+[retry limits](/docs/network-and-caching#retries).
 
-Hex queries identify the package and locked version. GitHub queries send the
-locked commit through OSV's `commit` field. Reports, scoped exceptions, and
-SBOM component references keep the full GitHub purl, including any `#subpath`;
-the commit query excludes that path. Scoped exceptions match hexadecimal
-commits without regard to letter case, but preserve case-sensitive subpaths.
-An exception for one subpath does not accept findings for another subpath
-or the repository root. These query rules also apply
-to `check --checks=vulns`, `check --checks=all`, and `sbom --vulns`.
+A Hex query gives the package and its locked version. A GitHub query sends
+the locked commit in the OSV `commit` field. Reports, exceptions, and SBOMs
+keep the full GitHub purl, including a `#subpath`, but the query does not
+include the subpath. `check --checks=vulns`, `check --checks=all`, and
+`sbom --vulns` use the same queries.
+
+`vulns` includes development dependencies by default. Use `--scope=prod` to
+include only production dependencies. If the project has no production
+dependencies, `--scope=prod` makes no OSV requests. See
+[dependency scope](/docs/configuration#dependency-scope).
 
 ## JSON output
 
-Use `licence_audit vulns --format=json` for one
-[schema-1 JSON document](/docs/json-reports) on stdout. Text remains the
-default. Rows include the package purl, advisory ID, aliases, severity,
-exception decision, and detail errors.
-
-Unavailable details use null severity and aliases, not the string `unknown`.
-A fetched advisory with no known severity uses `unknown`. Individual service
-failures retain exit `0` for this report-only command but set `complete: false`.
-Worker failures and OSV batch failures retain exit `2`. Progress and logs
-use stderr; recognized JSON failures remain structured stdout documents.
+Use `licence_audit vulns --format=json` to get one
+[schema-1 JSON document](/docs/json-reports) on stdout. The rows include the
+package purl, advisory ID, aliases, severity, exception decision, and detail
+errors. If the details of an advisory are unavailable, the severity and
+aliases are null, not `unknown`. A failed detail request keeps exit `0` but
+sets `complete: false`.
 
 ## Reviewed advisory exceptions
 
-`vulns` uses [configuration discovery](/docs/configuration#discovery) to read
-`[tools.licence_audit]`.
-It shows matching advisory exceptions with their reasons and expiry dates,
-but keeps the advisories in the affected-package counts. An exception does
-not mean that a vulnerability has been fixed.
+`vulns` reads the exceptions from the
+[configuration file](/docs/configuration#discovery). It shows the matching
+advisory exceptions with their reasons and expiry dates, but keeps the
+advisories in the count of affected packages. An exception does not mean
+that the vulnerability is fixed.
 
-Use `--config=other.toml` to select another configuration file, or
-`--ignore-config` to ignore configuration. The command does not require a
-licence policy. It reports licence exceptions as `not evaluated`.
-Like `check --checks=vulns`, it accepts a valid explicit TOML file without
-`[tools.licence_audit]` and uses the default vulnerability settings with no
-exceptions. Missing or malformed explicit files still return exit code `2`,
-and all supplied tool settings are validated.
+The command does not need a licence policy, and it reports licence
+exceptions as `not evaluated`. Use `--config` to read another file, or
+`--ignore-config` to ignore the configuration. See
+[explicit configuration files](/docs/configuration#explicit-configuration-files).
 
-The exception summary lists expired and unused entries. Expiry does not make
-`vulns` enforce a gate. Malformed or overlapping exception configuration
-returns exit code 2. A failed advisory detail lookup still appears as
-unavailable evidence with a warning; an exception cannot accept that
-placeholder.
+The exception summary lists expired and unused entries. An expired entry
+does not make `vulns` fail. Malformed or overlapping exceptions cause exit
+code `2`. If an advisory detail request fails, the report shows the advisory
+as unavailable, and an exception cannot accept it.
 
 See [scoped policy exceptions](/docs/check#scoped-policy-exceptions) for the
-TOML schema, exact version/commit matching, advisory aliases, and UTC expiry.
+TOML format, version and commit matching, subpaths, advisory aliases, and
+expiry.
 
-## Failing a build on vulnerabilities
+## Fail a build on vulnerabilities
 
-`vulns` reports results and does not enforce a threshold. To return a failure
-when advisories meet a severity threshold, select `--checks=vulns` on
-[`check`](/docs/check):
+`vulns` only reports. To fail when an advisory has a threshold severity or
+higher, use `check`:
 
 ```sh
-licence_audit check --checks=vulns
 licence_audit check --checks=vulns --vuln-severity=medium
-licence_audit check --checks=vulns --vuln-block-unknown
-```
-
-This selection queries OSV.dev without licence metadata requests or licence
-enforcement. It works with or without a licence policy. Use `--checks=all`
-to retain the combined licence and vulnerability gate:
-
-```sh
 licence_audit check --checks=all
 ```
 
-The vulnerability gate fails when an
-advisory meets or exceeds the threshold. An advisory with unknown severity does
-not cause a failure by default. Use `--vuln-block-unknown` to make unknown
-severity cause a failure. See [`check`](/docs/check#also-fail-on-vulnerabilities)
-for configuration and override rules.
-
-The gate evaluates severity and exceptions for each package/advisory occurrence.
-Its advisory counts include a shared advisory once, even when affected packages
-have different severities.
+`--checks=vulns` queries OSV.dev without licence metadata requests or
+licence enforcement, so it works without a licence policy. `--checks=all`
+also runs the licence check. The check evaluates severity and exceptions for
+each occurrence of an advisory in a package. Its advisory counts include an
+advisory one time, even when it affects packages with different severities.
+See [fail on vulnerabilities](/docs/check#fail-on-vulnerabilities) for the
+threshold and configuration rules.
 
 ## Flags
-
-`vulns` defaults to `--scope=all`, which includes development dependencies.
-Use `--scope=prod` to
-exclude them. OSV advisories are not cached; this command does not accept
-`--no-cache` or `--cache-dir`.
-
-Scope follows the production dependency graph in the `gleam.toml` beside the
-selected manifest. A valid file without `[dependencies]`, or with an empty
-table, has no production dependencies, so `--scope=prod` makes no OSV requests.
-A missing file uses all lockfile direct dependencies as production roots.
-An unreadable file, invalid TOML, or a `dependencies` value that is not a table
-causes exit code `2`, including with `--ignore-config`.
 
 <!-- cli-reference -->
 Report known vulnerabilities for locked dependencies using the OSV.dev database. Does not evaluate licence policy. Includes dev dependencies unless --scope=prod is set. Queries OSV directly and uses no on-disk cache.
@@ -156,13 +137,13 @@ licence_audit vulns [--flags]
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colorize output: auto\|always\|never (default auto; alias: --colour) |
+| `--color=<auto\|always\|never>` | `auto\|always\|never` | `auto` | Colour mode (default auto; alias: --colour) |
 | `--config=<PATH>` | `PATH` |  | Read configuration from PATH |
-| `--format=<text\|json>` | `text\|json` | `text` | Output format: text\|json (default text) |
+| `--format=<text\|json>` | `text\|json` | `text` | Output format (default text) |
 | `--ignore-config` | `BOOL` | `false` | Ignore configuration files |
 | `--manifest=<PATH>` | `PATH` |  | Read manifest from PATH |
 | `--quiet` | `BOOL` | `false` | Suppress progress output (alias: -q) |
-| `--scope=<prod\|all>` | `prod\|all` | `all` | Dependency scope: prod\|all (production only or all dependencies) |
+| `--scope=<prod\|all>` | `prod\|all` | `all` | Dependencies to include: production only, or all (default all) |
 | `--verbose` | `BOOL` | `false` | Show detailed progress output (alias: -v) |
 <!-- cli-referencestop -->
 

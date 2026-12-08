@@ -1,18 +1,33 @@
 ---
 import Terminal from "./Terminal.astro";
 
-/** A realistic, mixed `licence_audit check` report — it catches a denial,
- *  an unknown, and a skipped path dep, so it shows the tool doing its job. */
-const rows = [
-  { tree: "├─", name: "gleam_stdlib", ver: "0.60.0", lic: "Apache-2.0", st: "allowed", glyph: "✓" },
-  { tree: "├─", name: "gleam_json", ver: "3.1.0", lic: "Apache-2.0", st: "allowed", glyph: "✓" },
-  { tree: "├─", name: "gleam_http", ver: "4.3.0", lic: "Apache-2.0", st: "allowed", glyph: "✓" },
-  { tree: "├─", name: "simplifile", ver: "2.4.0", lic: "MIT", st: "allowed", glyph: "✓" },
-  { tree: "├─", name: "argv", ver: "1.1.0", lic: "Apache-2.0", st: "allowed", glyph: "✓" },
-  { tree: "├─", name: "cowsay_gpl", ver: "1.2.0", lic: "GPL-3.0-only", st: "denied", glyph: "✗" },
-  { tree: "├─", name: "tls_native", ver: "0.5.0", lic: "(none)", st: "unknown", glyph: "?" },
-  { tree: "└─", name: "local_helper", ver: "—", lic: "—", st: "skipped", glyph: "·" },
-] as const;
+/** A mixed `licence_audit check` report in the CLI's real format (see
+ *  test/birdie_snapshots/check_licences_fail.accepted). It catches a denial,
+ *  a licence outside the allow list, and a skipped Git dep, so it shows the
+ *  tool doing its job. Names and licence IDs are short so the columns fit the
+ *  hero without a horizontal scroll. */
+type Row = {
+  tree: string;
+  glyph: string;
+  name: string;
+  ver: string;
+  lic: string;
+  st: string;
+  kind: "allowed" | "denied" | "unknown" | "skipped";
+};
+
+const rows: Row[] = [
+  { tree: "", glyph: "✓", name: "argv", ver: "1.1.0", lic: "Apache-2.0", st: "allowed", kind: "allowed" },
+  { tree: "", glyph: "✓", name: "banner", ver: "1.0.0", lic: "MIT", st: "allowed", kind: "allowed" },
+  { tree: "└─ ", glyph: "✗", name: "gplkit", ver: "1.2.0", lic: "AGPL-3.0", st: "denied: AGPL-3.0", kind: "denied" },
+  { tree: "", glyph: "?", name: "tls_nif", ver: "0.5.0", lic: "MPL-2.0", st: "unknown: MPL-2.0", kind: "unknown" },
+  { tree: "", glyph: "·", name: "git_dep", ver: "2.0.0", lic: "non-hex (git)", st: "skipped: git", kind: "skipped" },
+];
+
+// The CLI repeats each package with an unaccepted finding, without its tree prefix.
+const findings = rows
+  .filter((r) => r.kind === "denied" || r.kind === "unknown")
+  .map((r) => ({ ...r, tree: "" }));
 ---
 
 <script is:inline>
@@ -33,9 +48,11 @@ const rows = [
 
 <Terminal title="licence_audit — check" lift class="hero-term">
   <pre class="report" data-term-report aria-label="Example licence_audit check output"><span class="tl tl--prompt"><span class="p-sig">$</span> <span data-type>licence_audit check</span><span class="caret" data-caret></span></span>
-<span class="tl tl--blank"> </span><span class="tl tl--head"><span>Package</span><span>Version</span><span>Licences</span><span>Status</span></span>{rows.map((r) => (
-  <span class:list={["tl", "tl--row", `is-${r.st}`]}><span class="c-name"><span class="c-tree">{r.tree}</span>{r.name}</span><span class="c-ver">{r.ver}</span><span class="c-lic">{r.lic}</span><span class="c-st"><span class="g">{r.glyph}</span> {r.st}</span></span>
-))}<span class="tl tl--blank"> </span><span class="tl tl--sum"><span class="g g-deny">✗</span> Policy check failed: denied dependency in tree.</span><span class="tl tl--tally">   <span class="t-deny">1 denied</span> · <span class="t-muted">1 unknown</span> · <span class="t-muted">1 skipped</span> · <span class="t-pass">5 allowed</span></span><span class="tl tl--exit"># licence_audit check exited 1</span></pre>
+<span class="tl tl--blank"> </span><span class="tl tl--section">PRODUCTION DEPENDENCIES</span><span class="tl tl--head"><span>  Package</span><span>Version</span><span>Licences</span><span>Status</span></span>{rows.map((r) => (
+  <span class:list={["tl", "tl--row", `is-${r.kind}`]}><span class="c-name"><span class="c-tree">{r.tree}</span><span class="g">{r.glyph}</span> {r.name}</span><span class="c-ver">{r.ver}</span><span class="c-lic">{r.lic}</span><span class="c-st">{r.st}</span></span>
+))}<span class="tl tl--tally">5 packages: <span class="t-pass">2 allowed</span>, <span class="t-deny">1 denied</span>, <span class="t-muted">1 unknown</span>, 0 excepted, <span class="t-muted">1 skipped</span></span><span class="tl tl--tally">Skipped non-Hex packages: 1 (git_dep)</span><span class="tl tl--blank"> </span><span class="tl tl--section">Packages with findings:</span><span class="tl tl--head"><span>  Package</span><span>Version</span><span>Licences</span><span>Status</span></span>{findings.map((r) => (
+  <span class:list={["tl", "tl--row", `is-${r.kind}`]}><span class="c-name"><span class="g">{r.glyph}</span> {r.name}</span><span class="c-ver">{r.ver}</span><span class="c-lic">{r.lic}</span><span class="c-st">{r.st}</span></span>
+))}<span class="tl tl--blank"> </span><span class="tl tl--sum"><span class="t-deny">Dependency licence audit failed.</span> Review the report above and update the dependency or policy.</span><span class="tl tl--exit"># licence_audit check exited 1</span></pre>
 </Terminal>
 
 <style>
@@ -90,8 +107,8 @@ const rows = [
   .tl--head,
   .tl--row {
     display: grid;
-    grid-template-columns: 15ch 8ch 13ch 11ch;
-    gap: 0 0.75rem;
+    grid-template-columns: 11ch 7ch 14ch 16ch;
+    gap: 0 1ch;
   }
   .tl--head {
     color: var(--term-dim);
@@ -100,7 +117,6 @@ const rows = [
   }
   .c-tree {
     color: var(--term-dim);
-    margin-right: 0.5ch;
   }
   .c-ver {
     color: var(--term-dim);
@@ -116,8 +132,22 @@ const rows = [
   .is-skipped .c-lic {
     color: var(--term-muted);
   }
-  .c-st .g {
+  .tl--section {
+    color: var(--term-dim);
     font-weight: 700;
+  }
+  .tl--row .g {
+    font-weight: 700;
+  }
+  .is-allowed .g {
+    color: var(--term-pass);
+  }
+  .is-denied .g {
+    color: var(--term-deny);
+  }
+  .is-unknown .g,
+  .is-skipped .g {
+    color: var(--term-muted);
   }
   .is-allowed .c-st {
     color: var(--term-pass);
@@ -134,10 +164,7 @@ const rows = [
   .tl--sum {
     margin-top: 0.1rem;
     color: var(--term-fg);
-  }
-  .g-deny {
-    color: var(--term-deny);
-    font-weight: 700;
+    white-space: pre-wrap;
   }
   .t-pass {
     color: var(--term-pass);
@@ -147,6 +174,9 @@ const rows = [
   }
   .t-muted {
     color: var(--term-muted);
+  }
+  .tl--tally {
+    white-space: pre-wrap;
   }
   .tl--exit {
     color: var(--term-dim);
@@ -182,16 +212,18 @@ const rows = [
     }
     .tl--head,
     .tl--row {
-      grid-template-columns: minmax(0, 15ch) minmax(0, 12ch) 9ch;
+      grid-template-columns: minmax(0, 12ch) minmax(0, 13ch) minmax(0, 1fr);
       gap: 0 0.5rem;
+    }
+    .c-lic,
+    .c-st {
+      white-space: pre-wrap;
     }
     .tl--head span:nth-child(2),
     .c-ver {
       display: none;
     }
-    /* let the prose summary lines wrap instead of forcing a scroll */
-    .tl--sum,
-    .tl--tally,
+    /* let the exit note wrap instead of forcing a scroll */
     .tl--exit {
       white-space: pre-wrap;
     }
