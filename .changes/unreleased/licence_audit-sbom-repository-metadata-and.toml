@@ -1,8 +1,9 @@
 package = "licence_audit"
 kind = "Fixed"
-body = """
-#### SBOM repository metadata and command diagnostics are consistent.
+body = '''
+#### SBOMs include more repository links, and CLI errors give clearer guidance.
 
-Root and local SBOM metadata now share repository links for GitHub, GitLab, Bitbucket, Sourcehut, and Codeberg. Verified local Hex purls use the same name normalization as registry packages.
+SBOMs include repository links for your project and local dependencies on GitHub, GitLab, Bitbucket, Sourcehut, and Codeberg.
 
-Usage errors retain subcommand help hints after short flags, show the original invalid color value, and use the primary `--licence-text` spelling. Embedded text commands now return the same usage diagnostics as the CLI."""
+Usage errors point to the command's help even when an unknown short flag comes first. Invalid color errors show the value you entered, and licence-text format errors use the documented `--licence-text` spelling.
+'''
