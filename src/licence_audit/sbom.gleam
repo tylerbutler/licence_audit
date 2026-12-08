@@ -467,7 +467,7 @@ fn validate_optional_metadata(document: toml.Document) -> Result(Nil, Nil) {
         toml.field(table, "type") |> result.try(toml.as_string),
       )
       case kind {
-        "github" | "gitlab" | "bitbucket" | "sourcehut" -> {
+        "github" | "gitlab" | "bitbucket" | "sourcehut" | "codeberg" -> {
           use user <- result.try(
             toml.field(table, "user") |> result.try(toml.as_string),
           )
@@ -505,26 +505,9 @@ fn optional_value(
 
 fn local_links(document: toml.Document) -> List(#(String, String)) {
   let links = gleam_toml.links(document)
-  case
-    toml.get_string(document, ["repository", "type"]),
-    toml.get_string(document, ["repository", "user"]),
-    toml.get_string(document, ["repository", "repo"])
-  {
-    Ok(kind), Ok(user), Ok(repo) -> {
-      let base = case kind {
-        "github" -> Ok("https://github.com/")
-        "gitlab" -> Ok("https://gitlab.com/")
-        "bitbucket" -> Ok("https://bitbucket.org/")
-        "sourcehut" -> Ok("https://git.sr.ht/~")
-        _ -> Error(Nil)
-      }
-      case base {
-        Ok(base) ->
-          list.append(links, [#("Repository", base <> user <> "/" <> repo)])
-        Error(_) -> links
-      }
-    }
-    _, _, _ -> links
+  case gleam_toml.repository_url(document) {
+    Ok(url) -> list.append(links, [#("Repository", url)])
+    Error(_) -> links
   }
 }
 
@@ -650,7 +633,7 @@ pub fn verified_purl(
     manifest.PathProvenance(_) ->
       case dict.get(publications, entry.name) {
         Ok(hex.Published) ->
-          Ok(option.Some("pkg:hex/" <> entry.name <> "@" <> entry.version))
+          Ok(option.Some(hex_purl(entry.name, entry.version)))
         Ok(hex.Unpublished) -> Ok(option.None)
         Error(_) ->
           Error(error.SbomPublicationFailed(

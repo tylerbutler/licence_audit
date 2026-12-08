@@ -20,8 +20,12 @@ pub fn mode_from_string_parses_known_values_test() {
 }
 
 pub fn mode_from_string_rejects_invalid_test() {
-  let assert Error(message) = color.mode_from_string("rainbow")
-  assert string.contains(color.mode_error_message(message), "rainbow")
+  let assert Error(message) = color.mode_from_string("RaInBoW")
+  should.equal(message, color.InvalidColorValue("RaInBoW"))
+  should.equal(
+    color.mode_error_message(message),
+    "invalid --color value: RaInBoW",
+  )
 }
 
 pub fn resolve_always_is_enabled_test() {

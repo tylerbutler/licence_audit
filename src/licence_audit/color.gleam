@@ -44,7 +44,7 @@ pub fn mode_from_string(value: String) -> Result(Mode, ColorModeError) {
     "auto" -> Ok(Auto)
     "always" -> Ok(Always)
     "never" -> Ok(Never)
-    other -> Error(InvalidColorValue(other))
+    _ -> Error(InvalidColorValue(value))
   }
 }
 

@@ -492,7 +492,7 @@ fn resolve_output_path(
 ) -> String {
   case config_path {
     Some(path) -> path
-    None -> project_root <> "/gleam.toml"
+    None -> path.join(project_root, "gleam.toml")
   }
 }
 

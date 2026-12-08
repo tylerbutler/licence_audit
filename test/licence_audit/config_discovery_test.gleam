@@ -247,7 +247,9 @@ pub fn config_and_ignore_config_are_rejected_before_reads_test() -> Nil {
   should.equal(result.exit_code, 2)
   should.equal(
     result.output,
-    "Error: --config and --ignore-config cannot be used together\n",
+    "Error: --config and --ignore-config cannot be used together\nRun '"
+      <> string.join(["licence_audit", ..command], " ")
+      <> " --help' for usage.\n",
   )
   should.equal(simplifile.read(missing_section), Ok(original))
 }

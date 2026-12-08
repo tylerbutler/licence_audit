@@ -663,7 +663,11 @@ fn enrich_git_entry_metadata(
   reporter: progress.Reporter,
 ) -> #(dict.Dict(String, hex.PackageMetadata), progress.Reporter) {
   let repo_url = gleam_toml.strip_git_suffix(repo)
-  let path = project_root <> "/build/packages/" <> entry.name <> "/gleam.toml"
+  let path =
+    project_root
+    |> path.join("build/packages")
+    |> path.join(entry.name)
+    |> path.join("gleam.toml")
   let metadata = {
     use contents <- result.try(
       simplifile.read(from: path) |> result.replace_error(Nil),
@@ -699,7 +703,7 @@ fn enrich_git_entry_metadata(
 fn read_root_component(
   project_root: String,
 ) -> Result(sbom.RootComponent, error.Error) {
-  let path = project_root <> "/gleam.toml"
+  let path = path.join(project_root, "gleam.toml")
   use contents <- result.try(case simplifile.read(from: path) {
     Error(reason) ->
       Error(error.Input(
@@ -740,10 +744,7 @@ fn read_root_component(
         Ok(items) -> list.filter_map(items, toml.as_string)
         Error(_) -> []
       }
-      let repository = case toml.get_table(document, ["repository"]) {
-        Ok(entry) -> repository_url(entry)
-        Error(_) -> None
-      }
+      let repository = option.from_result(gleam_toml.repository_url(document))
       Ok(sbom.RootComponent(
         name:,
         version:,
@@ -752,25 +753,6 @@ fn read_root_component(
         repository:,
       ))
     }
-  }
-}
-
-fn repository_url(entry: toml.Entry) -> Option(String) {
-  case
-    repository_field(entry, "type"),
-    repository_field(entry, "user"),
-    repository_field(entry, "repo")
-  {
-    Some("github"), Some(user), Some(repo) ->
-      Some("https://github.com/" <> user <> "/" <> repo)
-    _, _, _ -> None
-  }
-}
-
-fn repository_field(entry: toml.Entry, name: String) -> Option(String) {
-  case toml.field(entry, name) {
-    Ok(value) -> option.from_result(toml.as_string(value))
-    Error(_) -> None
   }
 }
 

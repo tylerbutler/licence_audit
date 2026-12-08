@@ -129,7 +129,7 @@ fn main_action(args: List(String)) -> Nil {
     Ok(glint.Help(help)) -> io.println(help)
     Ok(glint.Out(action)) ->
       case action {
-        cli.ShowVersion | cli.InvalidUsage(_) -> handle_action(action)
+        cli.ShowVersion -> handle_action(action)
         _ ->
           case start_runtime() {
             Ok(Nil) -> handle_action(action)
@@ -272,12 +272,7 @@ fn run_configured_with_cache(
   reporter: progress.Reporter,
   bypass_cache bypass_cache: Bool,
 ) -> #(RunResult, List(progress.Event)) {
-  let #(result, reporter) = case
-    case cli.recognized_json_command(args) {
-      Some(_) -> cli.execute(args, tty.NoColor, tty.NoColor)
-      None -> glint.execute(cli.app(), cli.normalize_args(args))
-    }
-  {
+  let #(result, reporter) = case cli.execute(args, tty.NoColor, tty.NoColor) {
     Ok(glint.Help(help)) -> #(report_result(0, help <> "\n"), reporter)
     Ok(glint.Out(action)) -> {
       let action = case bypass_cache {

@@ -1,0 +1,8 @@
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### SBOM repository metadata and command diagnostics are consistent.
+
+Root and local SBOM metadata now share repository links for GitHub, GitLab, Bitbucket, Sourcehut, and Codeberg. Verified local Hex purls use the same name normalization as registry packages.
+
+Usage errors retain subcommand help hints after short flags, show the original invalid color value, and use the primary `--licence-text` spelling. Embedded text commands now return the same usage diagnostics as the CLI."""

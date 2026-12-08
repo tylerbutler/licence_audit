@@ -137,7 +137,7 @@ pub fn removed_policy_flags_stop_before_loading_any_configuration_test() {
         progress.capturing(progress.Normal, "report"),
       )
     should.equal(result.exit_code, 2)
-    assert string.contains(result.output, "invalid flag")
+    assert string.contains(result.output, "unknown flag")
     assert string.contains(result.output, name)
     should.equal(events, [])
   })
@@ -1368,7 +1368,11 @@ pub fn explicit_conflicts_stop_both_injected_runners_before_io_test() {
   should.equal(result.exit_code, 2)
   should.equal(
     result.output,
-    "Error: " <> pair.2 <> " cannot be used together\n",
+    "Error: "
+      <> pair.2
+      <> " cannot be used together\nRun '"
+      <> string.join(["licence_audit", ..command], " ")
+      <> " --help' for usage.\n",
   )
   should.equal(events, [])
 }

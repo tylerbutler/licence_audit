@@ -5,6 +5,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import licence_audit/exception
+import licence_audit/path
 import licence_audit/spdx_expression
 import licence_audit/toml
 import simplifile
@@ -34,7 +35,7 @@ pub fn load_notices(
   )
   use contents <- result.try(case config_path {
     Some(path) -> read_required(path) |> result.map(Some)
-    None -> read_optional(project_root <> "/gleam.toml")
+    None -> read_optional(path.join(project_root, "gleam.toml"))
   })
   case contents {
     None -> Ok(Notices(include: [], exclude: []))
@@ -274,7 +275,7 @@ fn load_file_policy(options: LoadOptions) -> Result(Option(Policy), Error) {
 }
 
 fn load_project_policy(project_root: String) -> Result(Option(Policy), Error) {
-  let gleam_toml_path = project_root <> "/gleam.toml"
+  let gleam_toml_path = path.join(project_root, "gleam.toml")
 
   case read_optional(gleam_toml_path) {
     Error(error) -> Error(error)

@@ -499,7 +499,7 @@ pub fn resolve_prod_seed(
   project_root: String,
   all_direct: List(String),
 ) -> Result(List(String), Error) {
-  let path = project_root <> "/gleam.toml"
+  let path = path.join(project_root, "gleam.toml")
   case simplifile.read(from: path) {
     Ok(contents) ->
       prod_direct_names(contents)
