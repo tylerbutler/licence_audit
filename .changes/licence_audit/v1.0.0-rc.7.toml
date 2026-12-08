@@ -1,0 +1,15 @@
+[[fragments]]
+package = "licence_audit"
+kind = "Fixed"
+body = """
+#### SBOMs include more repository links, and CLI errors give clearer guidance.
+
+SBOMs include repository links for your project and local dependencies on GitHub, GitLab, Bitbucket, Sourcehut, and Codeberg.
+
+Usage errors point to the command's help even when an unknown short flag comes first. Invalid color errors show the value you entered, and licence-text format errors use the documented `--licence-text` spelling."""
+
+[fragments.source]
+commit = "00c220eb4623604bf72dac5fcbf65a7ef6f1eac8"
+
+[[fragments.source.issues]]
+number = 448
