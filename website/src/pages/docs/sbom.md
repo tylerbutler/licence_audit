@@ -128,6 +128,12 @@ text that you request.
 sources cause exit code `2`. `--offline` does not skip the validation of
 sources or local metadata.
 
+Repository metadata is separate from dependency source support. The root
+project and local path packages can declare GitHub, GitLab, Bitbucket,
+Sourcehut, or Codeberg repositories in `gleam.toml`. These declarations add
+source links; they do not enable Git dependencies from additional hosts or
+change the repository download rules for `notices`.
+
 ### Local workspace components
 
 Local components have `type: "library"`, a locked version, declared

@@ -373,7 +373,7 @@ fn read_path_metadata(
   dependency_root: String,
 ) -> Result(hex.PackageMetadata, Nil) {
   use contents <- result.try(
-    simplifile.read(from: dependency_root <> "/gleam.toml")
+    simplifile.read(from: path.join(dependency_root, "gleam.toml"))
     |> result.replace_error(Nil),
   )
   use document <- result.try(toml.parse(contents))

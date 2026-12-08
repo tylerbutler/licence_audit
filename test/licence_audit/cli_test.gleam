@@ -1309,6 +1309,7 @@ pub fn sbom_license_text_format_interactions_test() {
     )
   should.equal(options.format, cli.CyclonedxJson)
   should.equal(options.license_text, True)
+  use spelling <- list.each(["--licence-text", "--license-text"])
   list.each([[], ["--reproducible"]], fn(extra_args) {
     let assert Ok(glint.Out(cli.InvalidUsage(message))) =
       glint.execute(
@@ -1316,12 +1317,14 @@ pub fn sbom_license_text_format_interactions_test() {
         cli.normalize_args([
           "sbom",
           "--format=spdx-json",
-          "--license-text",
+          spelling,
           ..extra_args
         ]),
       )
-    assert string.contains(message, "--license-text is supported only")
-    assert string.contains(message, "cyclonedx-json")
+    should.equal(
+      message,
+      "--licence-text is supported only with --format cyclonedx-json",
+    )
   })
 }
 
@@ -1721,12 +1724,38 @@ pub fn usage_diagnostic_classes_have_short_contextual_messages_test() {
       "invalid value 'bogus' for --quiet (expected true or false)",
     ),
     #(["--color=bogus"], "invalid --color value: bogus"),
+    #(["--color=RaInBoW"], "invalid --color value: RaInBoW"),
     #(["--"], "the '--' separator is not supported"),
     #(["--quiet", "--verbose"], "--quiet and --verbose cannot be used together"),
   ])
   should.equal(
     usage_error(list.append(command, flags)),
     "Error: " <> cause <> help,
+  )
+}
+
+pub fn short_flags_before_commands_keep_contextual_usage_hints_test() {
+  use command <- list.each(commands)
+  let name = string.join(command, " ")
+  use args <- list.each([
+    ["-x", ..command],
+    list.append(command, ["-x"]),
+    ["--manifest", "report", "-x", ..command],
+  ])
+  should.equal(
+    usage_error(args),
+    "Error: unknown flag -x\nRun 'licence_audit "
+      <> name
+      <> " --help' for usage.",
+  )
+  use args <- list.each([
+    ["-x", "bogus", "check"],
+    ["-x", "--manifest", "check"],
+    ["-x", "--", "check"],
+  ])
+  assert string.ends_with(
+    usage_error(args),
+    "\nRun 'licence_audit --help' for usage.",
   )
 }
 
@@ -1936,6 +1965,9 @@ pub fn named_report_format_help_and_invalid_values_test() -> Nil {
 
 pub fn json_recognition_survives_independent_usage_errors_test() -> Nil {
   use command <- list.each(["report", "check", "vulns"])
+  let args = ["-x", command, "--format=json"]
+  let assert Error(_) = cli.execute(args, tty.NoColor, tty.NoColor)
+  should.equal(cli.recognized_json_command(args), Some(command))
   use invalid <- list.each([
     ["--unknown"],
     ["extra"],

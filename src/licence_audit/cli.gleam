@@ -162,7 +162,7 @@ pub fn execute(
     False -> app()
   }
   case glint.execute_detailed(app, args) {
-    Error(error) -> Error(parser_error_message(error, error_palette))
+    Error(error) -> Error(parser_error_message(error, args, error_palette))
     Ok(glint.Out(InvalidUsage(message))) ->
       Error(usage_message(
         escape_input(message),
@@ -176,7 +176,9 @@ pub fn execute(
 
 fn command_path(args: List(String)) -> List(String) {
   let positionals =
-    list.filter(args, fn(arg) { !string.starts_with(arg, "--") })
+    args
+    |> before_separator
+    |> list.filter(fn(arg) { !string.starts_with(arg, "-") })
   case positionals {
     [name, ..] -> {
       case list.contains(command_names(), name) {
@@ -196,8 +198,13 @@ fn command_names() -> List(String) {
 
 fn parser_error_message(
   error: glint.ExecutionError,
+  args: List(String),
   palette: color.Palette,
 ) -> String {
+  let path = case error.command_path {
+    [] -> command_path(args)
+    path -> path
+  }
   let #(message, hint) = case error.cause {
     glint.UnknownFlag("", "--") -> #("the '--' separator is not supported", "")
     glint.UnknownFlag("", input) -> #(
@@ -217,7 +224,7 @@ fn parser_error_message(
       "",
     )
     glint.InvalidArgumentCount(_, [argument, ..]) -> {
-      case error.command_path, string.starts_with(argument, "-") {
+      case path, string.starts_with(argument, "-") {
         _, True -> #("unknown flag " <> escape_input(argument), "")
         [], False -> {
           let suggestion = case argument {
@@ -243,7 +250,7 @@ fn parser_error_message(
     )
     glint.CommandNotFound -> #("a command is required", "")
   }
-  usage_message(message, error.command_path, hint, palette)
+  usage_message(message, path, hint, palette)
 }
 
 fn usage_message(
@@ -998,7 +1005,7 @@ fn sbom_command() -> glint.Command(CliAction) {
       InvalidUsage("--vulns is supported only with --format cyclonedx-json")
     _, _, _, "spdx-json", _ if license_text_value ->
       InvalidUsage(
-        "--license-text is supported only with --format cyclonedx-json",
+        "--licence-text is supported only with --format cyclonedx-json",
       )
     _, _, _, _, Error(color_error) ->
       InvalidUsage(color.mode_error_message(color_error))

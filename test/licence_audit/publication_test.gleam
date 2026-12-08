@@ -36,6 +36,16 @@ fn local(name: String, version: String) -> manifest.SbomEntry {
   manifest.SbomEntry(name, version, [], manifest.PathProvenance("local_dep"))
 }
 
+pub fn verified_local_purl_normalizes_only_the_package_name_test() {
+  should.equal(
+    sbom.verified_purl(
+      local("Local_Dep", "1.0.0-RC.1"),
+      dict.from_list([#("Local_Dep", hex.Published)]),
+    ),
+    Ok(Some("pkg:hex/local_dep@1.0.0-RC.1")),
+  )
+}
+
 fn no_lookup(_: String, _: String) -> Result(hex.Publication, hex.Error) {
   panic as "usable cached evidence and offline runs must not query Hex"
 }
@@ -703,6 +713,7 @@ pub fn reproducible_online_and_offline_use_the_same_required_evidence_test() {
 pub fn local_repository_links_preserve_publication_identity_and_source_test() -> Nil {
   list.each([hex.Published, hex.Unpublished], fn(status) {
     let root = project("repository-links")
+    let assert Ok(root_contents) = simplifile.read(root <> "/gleam.toml")
     let file = root <> "/local_dep/gleam.toml"
     let assert Ok(contents) = simplifile.read(file)
     let contents =
@@ -743,20 +754,30 @@ pub fn local_repository_links_preserve_publication_identity_and_source_test() ->
         ),
         #("bitbucket", "example", "https://bitbucket.org/example/widget"),
         #("sourcehut", "example", "https://git.sr.ht/~example/widget"),
+        #("codeberg", "example", "https://codeberg.org/example/widget"),
       ],
       fn(provider) {
+        let declaration =
+          "\n[repository]\ntype = \""
+          <> provider.0
+          <> "\"\nuser = \""
+          <> provider.1
+          <> "\"\nrepo = \"widget\"\npath = \"packages/local_dep\"\n"
+        let assert Ok(_) = simplifile.write(file, contents <> declaration)
         let assert Ok(_) =
-          simplifile.write(
-            file,
-            contents
-              <> "\n[repository]\ntype = \""
-              <> provider.0
-              <> "\"\nuser = \""
-              <> provider.1
-              <> "\"\nrepo = \"widget\"\npath = \"packages/local_dep\"\n",
-          )
+          simplifile.write(root <> "/gleam.toml", root_contents <> declaration)
         let result = run(root, ["--no-cache"], clients)
         should.equal(result.exit_code, 0)
+        should.equal(
+          json.parse(
+            result.output,
+            decode.at(
+              ["metadata", "component", "externalReferences"],
+              decode.list(decode.at(["url"], decode.string)),
+            ),
+          ),
+          Ok([provider.2]),
+        )
         let component = local_component(result.output)
         should.equal(component.urls, [
           "https://example.com/docs",
@@ -804,35 +825,42 @@ pub fn invalid_local_repository_metadata_fails_before_network_test() -> Nil {
   let assert Ok(contents) = simplifile.read(file)
   let output = root <> "/previous.json"
   let assert Ok(_) = simplifile.write(output, "previous output")
-  list.each(["github", "gitlab", "bitbucket", "sourcehut"], fn(provider) {
-    list.each(
-      [
-        "repo = \"widget\"",
-        "user = \"example\"\nrepo = 1",
-        "user = \"invalid user\"\nrepo = \"widget\"",
-      ],
-      fn(fields) {
-        let assert Ok(_) =
-          simplifile.write(
-            file,
-            contents
-              <> "\n[repository]\ntype = \""
-              <> provider
-              <> "\"\n"
-              <> fields
-              <> "\n",
+  list.each(
+    ["github", "gitlab", "bitbucket", "sourcehut", "codeberg"],
+    fn(provider) {
+      list.each(
+        [
+          "repo = \"widget\"",
+          "user = \"example\"\nrepo = 1",
+          "user = \"invalid user\"\nrepo = \"widget\"",
+        ],
+        fn(fields) {
+          let assert Ok(_) =
+            simplifile.write(
+              file,
+              contents
+                <> "\n[repository]\ntype = \""
+                <> provider
+                <> "\"\n"
+                <> fields
+                <> "\n",
+            )
+          let result =
+            run(
+              root,
+              ["--no-cache", "--output=" <> output],
+              no_network_clients(),
+            )
+          should.equal(result.exit_code, 2)
+          assert string.contains(
+            result.output,
+            "invalid description, licences, links, or repository",
           )
-        let result =
-          run(root, ["--no-cache", "--output=" <> output], no_network_clients())
-        should.equal(result.exit_code, 2)
-        assert string.contains(
-          result.output,
-          "invalid description, licences, links, or repository",
-        )
-        should.equal(simplifile.read(output), Ok("previous output"))
-      },
-    )
-  })
+          should.equal(simplifile.read(output), Ok("previous output"))
+        },
+      )
+    },
+  )
   let assert Ok(_) = simplifile.delete(root)
   Nil
 }

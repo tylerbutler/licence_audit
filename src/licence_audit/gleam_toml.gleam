@@ -66,6 +66,22 @@ pub fn links(doc: toml.Document) -> List(#(String, String)) {
   }
 }
 
+/// Convert declared repository metadata to a link, not a download permission.
+pub fn repository_url(doc: toml.Document) -> Result(String, Nil) {
+  use kind <- result.try(toml.get_string(doc, ["repository", "type"]))
+  use base <- result.try(case kind {
+    "github" -> Ok("https://github.com/")
+    "gitlab" -> Ok("https://gitlab.com/")
+    "bitbucket" -> Ok("https://bitbucket.org/")
+    "sourcehut" -> Ok("https://git.sr.ht/~")
+    "codeberg" -> Ok("https://codeberg.org/")
+    _ -> Error(Nil)
+  })
+  use user <- result.try(toml.get_string(doc, ["repository", "user"]))
+  use repo <- result.try(toml.get_string(doc, ["repository", "repo"]))
+  Ok(base <> user <> "/" <> repo)
+}
+
 /// Append the repository link unless an equivalent URL is already present
 /// (comparing with any trailing `.git` stripped).
 fn append_repo_link(
