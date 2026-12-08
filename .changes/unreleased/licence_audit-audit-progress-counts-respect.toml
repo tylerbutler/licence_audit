@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Audit progress counts respect the selected dependency scope.
-
-The licence audit progress count now excludes development dependencies with `--scope=prod`. With `--scope=all`, it still counts all locked Hex packages. Reports and policy enforcement are unchanged."""

@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Requests keep package and advisory identifiers in their URL segments.
-
-Hex metadata, OSV advisory, and notice archive requests now encode special characters in package names, versions, advisory IDs, and repository commits. Normal request paths stay unchanged."""

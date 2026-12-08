@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### IPv4 fallback warnings apply to all requests in the command.
-
-The warning no longer names only Hex and OSV requests. It also describes fallback for repository metadata, notice URLs, and archive downloads. Network and retry behavior are unchanged."""

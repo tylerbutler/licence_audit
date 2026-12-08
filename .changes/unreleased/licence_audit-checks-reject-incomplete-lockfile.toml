@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Checks reject incomplete lockfile dependency graphs.
-
-All `check --checks` selections now return exit code 2 and name the missing target when a root or transitive dependency is not locked. The full graph is checked before scope filtering or network requests, so `--scope=prod` cannot hide an invalid development dependency. Empty dependency graphs remain valid, and vulnerability-only checks still work without archive checksums."""

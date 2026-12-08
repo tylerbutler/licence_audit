@@ -1,6 +1,0 @@
-package = "licence_audit"
-kind = "Fixed"
-body = """
-#### Hex and OSV responses accept nullable optional fields.
-
-Licence reports and vulnerability checks now treat explicit JSON `null` in nullable optional metadata as missing data. Invalid non-null values and required fields still produce errors."""
