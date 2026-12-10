@@ -311,32 +311,32 @@ url_api = "https://api.github.com/repos/tylerbutler/licence_audit/releases/asset
 provenance = "github-attestations"
 
 [[tools."github:tylerbutler/trellis"]]
-version = "1.6.1"
+version = "1.8.2"
 backend = "github:tylerbutler/trellis"
-specifiers = ["1.6.1"]
+specifiers = ["1.8.2"]
 
 [tools."github:tylerbutler/trellis"."platforms.linux-arm64"]
-checksum = "sha256:20245ac2735acfd031a28c07cb9cc293d87efbd7a8bc5b73f5a12b494df7b96a"
-url = "https://github.com/tylerbutler/trellis/releases/download/v1.6.1/trellis-gleam-aarch64-unknown-linux-gnu.tar.xz"
-url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/746358821"
+checksum = "sha256:16b128bfbdcd19ebe10469855c7a2076fdb934a4aff104f8fd5069bb44f33624"
+url = "https://github.com/tylerbutler/trellis/releases/download/v1.8.2/trellis-gleam-aarch64-unknown-linux-gnu.tar.xz"
+url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/862353633"
 provenance = "github-attestations"
 
 [tools."github:tylerbutler/trellis"."platforms.linux-x64"]
-checksum = "sha256:fc35fd862a9968a2a4f7ddeffdd4823d49ba796afc86d6e5d0d03c4c24b95bd4"
-url = "https://github.com/tylerbutler/trellis/releases/download/v1.6.1/trellis-gleam-x86_64-unknown-linux-gnu.tar.xz"
-url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/746358898"
+checksum = "sha256:c1558472913d472ffcbcf3de4ff7155873cfc0a40fd8d3bc44f9d81909d8c2ce"
+url = "https://github.com/tylerbutler/trellis/releases/download/v1.8.2/trellis-gleam-x86_64-unknown-linux-gnu.tar.xz"
+url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/862353698"
 provenance = "github-attestations"
 
 [tools."github:tylerbutler/trellis"."platforms.macos-arm64"]
-checksum = "sha256:999c87f64e787c91ccea724585a80f6093326652ad79f85ee8e0a24478e691dd"
-url = "https://github.com/tylerbutler/trellis/releases/download/v1.6.1/trellis-gleam-aarch64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/746358792"
+checksum = "sha256:3f7494e5775c47f9d36ff742cab52e18bcae15be590420520058c35bafd42bfc"
+url = "https://github.com/tylerbutler/trellis/releases/download/v1.8.2/trellis-gleam-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/862353587"
 provenance = "github-attestations"
 
 [tools."github:tylerbutler/trellis"."platforms.macos-x64"]
-checksum = "sha256:0c41bd08feed7417c4573c729c03e81f7afdad42fb3e094ec858394a1021bddc"
-url = "https://github.com/tylerbutler/trellis/releases/download/v1.6.1/trellis-gleam-x86_64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/746358835"
+checksum = "sha256:1db863e3eb7ab027a679a2655e9efbf0a27d567170708ee361c50bc13bf25d4f"
+url = "https://github.com/tylerbutler/trellis/releases/download/v1.8.2/trellis-gleam-x86_64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/tylerbutler/trellis/releases/assets/862353677"
 provenance = "github-attestations"
 
 [[tools.gleam]]

@@ -8,7 +8,7 @@ node = "26.13.1"
 pnpm = "12.18.0"
 "github:jtdowney/queso" = "0.3.1"
 "github:EmbarkStudios/cargo-about" = "0.9.3"
-"github:tylerbutler/trellis" = "1.6.1"
+"github:tylerbutler/trellis" = "1.8.2"
 
 # SBOM validation/scoring tooling (installed from GitHub releases)
 "github:CycloneDX/cyclonedx-cli" = "0.33.1"
