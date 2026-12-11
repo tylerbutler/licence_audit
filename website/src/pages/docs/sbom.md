@@ -53,6 +53,11 @@ from `[dependencies]` in the `gleam.toml` of the project have scope
 
 ### Licences
 
+For Hex dependencies, default SBOMs use optional metadata from the unversioned
+Hex package API. Its licence data can change without a lockfile change.
+`--reproducible` reads the declared licences from checksum-verified locked
+archives instead.
+
 Each licence has `acknowledgement: "declared"`, because the data comes from
 the package metadata, not from a source scan. A recognised SPDX licence ID
 becomes a `license.id` entry. A valid compound SPDX expression with `AND`,
