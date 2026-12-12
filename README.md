@@ -7,12 +7,15 @@ Hex package licences, and can then enforce a licence policy in CI. From the
 same lockfile, it also creates CycloneDX or SPDX SBOMs and third-party notices,
 and it checks OSV.dev for known vulnerabilities.
 
-The licence answers come from the archives that you actually lock, not from
-the latest release on Hex. For each package, licence_audit downloads the locked
-archive, verifies its SHA-256 against `manifest.toml`, and reads the declared
-licences. A checksum always identifies the same archive, so its metadata never
-changes. Thus only the first scan downloads the archives; later scans reuse the
-cached metadata without expiry.
+Licence reports, licence checks, `update`, and `notices` read the declared
+licences from locked sources. For each Hex package, licence_audit downloads
+the locked archive and verifies its SHA-256 against `manifest.toml`. A checksum
+identifies the same archive, so later scans can reuse its cached metadata
+without expiry.
+
+Default SBOMs use optional licence metadata from the unversioned Hex package
+API. This data can change without a lockfile change. Use `sbom --reproducible`
+to read metadata from the checksum-verified locked archives instead.
 
 ## Install
 

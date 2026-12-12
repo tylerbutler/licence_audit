@@ -885,7 +885,7 @@ pub fn ambiguous_locked_identity_is_rejected_before_osv_query_test() {
         "packages = [\n" <> duplicate,
       ),
     )
-  [["check", "--checks=all"], ["vulns"]]
+  [["check", "--checks=all"], ["check", "--checks=vulns"], ["vulns"]]
   |> list.each(fn(args) {
     let result =
       run(
@@ -1144,6 +1144,82 @@ pub fn standalone_vulns_prod_scope_skips_all_dev_sources_without_query_test() {
     "not evaluated: excluded by --scope=prod",
   )
   assert !string.contains(result.output, "unused")
+}
+
+pub fn production_scope_excludes_ambiguous_dev_exception_identities_test() {
+  use production <- list.each(["", "first = \"1.0.0\"\n"])
+  let root = project("ambiguous-dev-scope", "")
+  let duplicate =
+    "{ name = \"another_git\", version = \"0.1.0\", source = \"git\", repo = \"https://github.com/owner/repo\", commit = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", requirements = [] },"
+  let assert Ok(_) =
+    simplifile.write(
+      to: root <> "/manifest.toml",
+      contents: string.replace(
+        manifest,
+        "packages = [",
+        "packages = [\n" <> duplicate,
+      ),
+    )
+  let assert Ok(_) =
+    simplifile.write(
+      to: root <> "/gleam.toml",
+      contents: "name = \"fixture\"\nversion = \"1.0.0\"\n"
+        <> "[dependencies]\n"
+        <> production
+        <> "[dev-dependencies]\nsecond = \"2.0.0\"\ngit_dep = \"0.1.0\"\nanother_git = \"0.1.0\"\n"
+        <> licence_rules
+        <> advisory_waiver(
+        "pkg:github/owner/repo@" <> string.repeat("a", 40),
+        "CVE-2026-12345",
+        "",
+      ),
+    )
+  let query = fn(purls) {
+    assert production != ""
+    should.equal(purls, ["pkg:hex/first@1.0.0"])
+    Ok([osv.BatchEntry(purl: "pkg:hex/first@1.0.0", vuln_ids: [])])
+  }
+  use command <- list.each([
+    ["check", "--checks=all"],
+    ["check", "--checks=vulns"],
+    ["vulns"],
+  ])
+  let args = list.append(command, ["--scope=prod"])
+  let result = run(root, args, clean_licences, query, detail)
+  should.equal(result.exit_code, 0)
+  assert string.contains(
+    result.output,
+    "not evaluated: excluded by --scope=prod",
+  )
+  let result =
+    run(
+      root,
+      list.append(args, ["--format=json"]),
+      clean_licences,
+      query,
+      detail,
+    )
+  should.equal(result.exit_code, 0)
+  let decoder = {
+    use complete <- decode.field("complete", decode.bool)
+    use errors <- decode.field(
+      "errors",
+      decode.list(decode.at(["code"], decode.string)),
+    )
+    use coverage <- decode.subfield(
+      ["summary", "exception_coverage", "entries"],
+      decode.list({
+        use status <- decode.field("status", decode.string)
+        use reason <- decode.field("reason", decode.string)
+        decode.success(#(status, reason))
+      }),
+    )
+    decode.success(#(complete, errors, coverage))
+  }
+  should.equal(
+    json.parse(result.output, decoder),
+    Ok(#(True, [], [#("not_evaluated", "excluded by --scope=prod")])),
+  )
 }
 
 pub fn standalone_vulns_prod_scope_keeps_shared_production_dependencies_test() {

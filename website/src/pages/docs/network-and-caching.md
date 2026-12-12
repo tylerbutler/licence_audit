@@ -71,15 +71,17 @@ The root contains one versioned directory for each cache family:
 
 These directory names are internal and can change.
 
-Licence reports, `check`, `update`, and `sbom --reproducible` share the
+Licence reports, licence checks, `update`, and `sbom --reproducible` share the
 metadata from locked archives. Each key includes the package name, the
 locked version, and the archive checksum, so these entries do not expire.
 The first scan downloads each locked archive, which is larger than an API
 response. Later scans reuse the verified metadata.
 
-Default SBOMs and notices also use optional metadata from the Hex API. These
-entries use `name@version` keys and expire after 7 days. API licences never
-change the results of reports, checks, or `update`.
+Default SBOMs use optional metadata from the unversioned Hex package API.
+These entries use `name@version` keys and expire after 7 days. Their licence
+data can change without a lockfile change. Notices read locked sources
+instead. API licences do not change the results of licence reports, licence
+checks, `update`, or `notices`.
 
 Repository tag lookups for notices, and checks that find a local package
 unpublished, expire after 24 hours. Other entries do not expire.
