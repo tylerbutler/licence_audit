@@ -1,5 +1,13 @@
 # licence_audit changelog
 
+## v1.0.0-rc.8 - 2026-12-12
+
+### Fixed
+
+#### Vulnerability commands validate exception identities within the selected scope.
+
+`vulns --scope=prod` and `check --checks=vulns --scope=prod` no longer reject an exception because multiple development-only packages share its identity. They match the combined check, retain excluded exception coverage, and still reject ambiguous identities in the selected scope.
+
 ## v1.0.0-rc.7 - 2026-12-08
 
 ### Fixed
